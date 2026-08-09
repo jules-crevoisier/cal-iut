@@ -1,0 +1,236 @@
+teachers:
+  - teacher_code: JUL
+    max_afternoons_per_week: 3
+    notes: ""
+
+  - teacher_code: ALO
+    preferred_days: [3]
+    notes: ""
+
+  - teacher_code: KBR
+    forbidden_slots: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]
+    notes: ""
+
+  - teacher_code: FLI
+    forbidden_date_slots:
+      - date: "2026-09-03"
+        slots: [1, 2]
+        note: "Pré-rentrée BUT2 FC alternants 9h30-12h30 (Prenom KBR, 26/08/2026)"
+
+  - teacher_code: AFR
+    forbidden_date_slots:
+      - date: "2026-09-03"
+        slots: [1, 2]
+        note: "Pré-rentrée BUT2 FC alternants 9h30-12h30 (Prenom KBR, 26/08/2026)"
+
+  - teacher_code: BTO
+    cancelled_forbidden_slots:
+      - [0, 0]
+      - [0, 1]
+      - [0, 2]
+      - [0, 3]
+      - [0, 4]
+      - [0, 5]
+      - [1, 0]
+      - [1, 1]
+      - [1, 2]
+      - [1, 3]
+      - [1, 4]
+      - [1, 5]
+      - [3, 3]
+      - [3, 4]
+      - [3, 5]
+      - [4, 0]
+      - [4, 1]
+      - [4, 2]
+      - [4, 3]
+      - [4, 4]
+      - [4, 5]
+    forbidden_date_slots:
+      - date: "2026-08-31"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S2 lundi — journée entière impossible"
+      - date: "2026-09-01"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S2 mardi — journée entière impossible"
+      - date: "2026-09-02"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S2 mercredi — journée entière impossible"
+      - date: "2026-09-03"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S2 jeudi — journée entière impossible"
+      - date: "2026-09-04"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S2 vendredi — journée entière impossible"
+      - date: "2026-09-07"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S3 lundi — journée entière impossible"
+      - date: "2026-09-08"
+        slots: [0, 1, 2]
+        note: "S3 mardi — matin impossible"
+      - date: "2026-09-09"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S3 mercredi — journée entière impossible"
+      - date: "2026-09-10"
+        slots: [0, 1, 2]
+        note: "S3 jeudi — matin impossible"
+      - date: "2026-09-11"
+        slots: [0, 1, 2]
+        note: "S3 vendredi — matin impossible"
+      - date: "2026-09-14"
+        slots: [0, 1, 2]
+        note: "S4 lundi — matin impossible"
+      - date: "2026-09-15"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S4 mardi — journée entière impossible"
+      - date: "2026-09-16"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S4 mercredi — journée entière impossible"
+      - date: "2026-09-17"
+        slots: [0, 1, 2]
+        note: "S4 jeudi — matin impossible"
+      - date: "2026-09-18"
+        slots: [0, 1, 2]
+        note: "S4 vendredi — matin impossible"
+      - date: "2026-09-21"
+        slots: [0, 1, 2]
+        note: "S5 lundi — matin impossible"
+      - date: "2026-09-22"
+        slots: [0, 1, 2]
+        note: "S5 mardi — matin impossible"
+      - date: "2026-09-23"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S5 mercredi — journée entière impossible"
+      - date: "2026-09-24"
+        slots: [0, 1, 2]
+        note: "S5 jeudi — matin impossible"
+      - date: "2026-09-25"
+        slots: [0, 1, 2]
+        note: "S5 vendredi — matin impossible"
+      - date: "2026-09-28"
+        slots: [0, 1, 2]
+        note: "S6 lundi — matin impossible"
+      - date: "2026-09-29"
+        slots: [0, 1, 2]
+        note: "S6 mardi — matin impossible"
+      - date: "2026-09-30"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S6 mercredi — journée entière impossible"
+      - date: "2026-10-01"
+        slots: [0, 1, 2]
+        note: "S6 jeudi — matin impossible"
+      - date: "2026-10-02"
+        slots: [0, 1, 2]
+        note: "S6 vendredi — matin impossible"
+      - date: "2026-10-07"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S7 mercredi — journée entière impossible"
+      - date: "2026-10-14"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S8 mercredi — journée entière impossible"
+      - date: "2026-10-21"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S9 mercredi — journée entière impossible"
+      - date: "2026-10-22"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "S9 jeudi — journée entière impossible"
+
+  - teacher_code: JBA
+    allowed_slots:
+      - [4, 3]
+      - [4, 4]
+      - [4, 5]
+    forbidden_date_slots:
+      - date: "2026-10-16"
+        slots: [3, 4, 5]
+        note: "Indisponible toute la semaine 8 (12-16 oct. 2026)"
+
+  - teacher_code: HKO
+    allowed_slots:
+      - [2, 3]
+      - [3, 4]
+    week_parity_rules:
+      - parity: impaire
+        day: 3
+        slots: [4]
+    forbidden_date_slots:
+      - date: "2026-10-15"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible du 15 au 30 octobre 2026"
+      - date: "2026-10-21"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible du 15 au 30 octobre 2026"
+      - date: "2026-10-22"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible du 15 au 30 octobre 2026"
+      - date: "2026-10-28"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible du 15 au 30 octobre 2026"
+      - date: "2026-10-29"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible du 15 au 30 octobre 2026"
+
+  - teacher_code: RDE
+    forbidden_date_slots:
+      - date: "2026-11-04"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponibilité forte (demande du 22/09/2026)"
+        stricte: true
+      - date: "2026-11-05"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponibilité forte (demande du 22/09/2026)"
+        stricte: true
+      - date: "2026-11-06"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponibilité forte (demande du 22/09/2026)"
+        stricte: true
+      - date: "2026-12-02"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponibilité forte (demande du 22/09/2026)"
+        stricte: true
+      - date: "2026-12-03"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponibilité forte (demande du 22/09/2026)"
+        stricte: true
+      - date: "2026-12-04"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponibilité forte (demande du 22/09/2026)"
+        stricte: true
+      - date: "2027-06-24"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponibilité forte (demande du 22/09/2026)"
+        stricte: true
+      - date: "2027-06-25"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponibilité forte (demande du 22/09/2026)"
+        stricte: true
+
+  - teacher_code: DAN
+    forbidden_date_slots:
+      - date: "2026-10-15"
+        slots: [2, 3, 4, 5]
+        note: "Indisponible à partir de 11h00 (tâche #13, 06/10/2026)"
+      - date: "2026-10-16"
+        slots: [2, 3, 4, 5]
+        note: "Indisponible à partir de 11h00 (tâche #13, 06/10/2026)"
+      - date: "2026-10-22"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible toute la journée (tâche #13, 06/10/2026)"
+      - date: "2026-10-23"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible toute la journée (tâche #13, 06/10/2026)"
+      - date: "2026-12-02"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible toute la journée (tâche #13, 06/10/2026)"
+      - date: "2026-12-03"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible toute la journée (tâche #13, 06/10/2026)"
+
+objective_weights:
+  gap_penalty: 100
+  day_balance: 20
+  isolated_day: 50
+  eval_clustering: 30
+  room_change: 15
+  pedagogical_order: 10
+  teacher_preference: 25
