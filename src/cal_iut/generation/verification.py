@@ -145,6 +145,36 @@ def controle_celcat(racine: Path | None = None) -> list[dict]:
     return [constat]
 
 
+def controle_des_rattachements(racine: Path, groupe: str) -> list[dict]:
+    """Les modules que MMI Prévi range dans la mauvaise année (un module du
+    S6 chez les deuxième année) : le calcul les remet sur l'année de leur
+    semestre, et le dit ici pour que la maquette soit corrigée à la source."""
+    from cal_iut.ingestion.merge import rattachements_corriges
+    from cal_iut.ingestion.pipeline import _load_cached_or_fetch
+
+    try:
+        maquette, progression = _load_cached_or_fetch(racine / "data" / "config")
+    except Exception:  # noqa: BLE001 — déjà signalé par « chargement.sources »
+        return []
+    semestres = set(taches.GROUPES[groupe]["semestres"])
+    corriges = [r for r in rattachements_corriges(maquette, progression) if r["semestre"] in semestres]
+    if not corriges:
+        return []
+    return [{
+        "severite": "alerte",
+        "controle": "maquette.annee_du_parcours",
+        "message": (
+            f"{len(corriges)} module(s) sont rangés dans la mauvaise année dans MMI Prévi : "
+            "ils sont placés avec la promotion de leur semestre."
+        ),
+        "quoi_faire": "Corriger le parcours de ces modules dans MMI Prévi, puis récupérer la maquette.",
+        "details": [
+            f"{r['code']} ({r['semestre']}) : {r['parcours_maquette']} dans la maquette, placé avec {r['parcours']}"
+            for r in corriges
+        ],
+    }]
+
+
 def avant_de_generer(groupe: str, racine: Path | None = None) -> dict:
     """Ce qu'il reste à régler avant de générer ce groupe de semestres.
 
@@ -184,6 +214,7 @@ def avant_de_generer(groupe: str, racine: Path | None = None) -> dict:
                 racine, groupe, weeks=params["weeks"], fi_max_week=params["fi_max_week"]
             )
             constats = [c for c in rapport["constats"] if c["severite"] in ("erreur", "alerte")]
+            constats += controle_des_rattachements(racine, groupe)
     constats = controle_celcat(racine) + constats
     constats = [{**c, "bloquant": est_bloquant(c)} for c in constats]
     constats.sort(key=lambda c: (not c["bloquant"], c["severite"] != "erreur"))
