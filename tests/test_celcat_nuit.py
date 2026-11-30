@@ -362,3 +362,24 @@ def test_should_remove_only_successfully_processed_or_guard_refused_jobs_from_th
     restants_ids = {j.get("session_id") for j in jobs_en_attente()}
     assert restants_ids == {"s-create-echec-rpc", "s-delete-echec-rpc"}
 
+
+
+# Ces tests placent des séances sur des semaines de l'automne 2026 : date figée
+# pour qu'ils ne dépendent pas du jour où la CI tourne (cf. conftest).
+pytestmark = pytest.mark.usefixtures("date_du_jour_figee")
+
+
+@pytest.fixture(autouse=True)
+def _jour_celcat_fige(monkeypatch):
+    """`celcat.etat.semaines_celcat_passees` lit `date.today()` : sans figer,
+    la semaine SEMAINE finit par être « passée » et sortir du balayage."""
+    from datetime import date as _date
+
+    from cal_iut.celcat import etat
+
+    class _Fige(_date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 9, 1)
+
+    monkeypatch.setattr(etat, "date", _Fige)

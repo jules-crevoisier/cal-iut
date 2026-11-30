@@ -251,3 +251,8 @@ def test_occupation_et_capacite_sont_signalees_ensemble(etat) -> None:
     detail = reponse.json()["detail"]
     assert detail["hard_conflicts"], "l'occupation doit être signalée"
     assert detail["soft_warnings"], "la capacité doit l'être aussi"
+
+
+# Ces tests placent des séances sur des semaines de l'automne 2026 : date figée
+# pour qu'ils ne dépendent pas du jour où la CI tourne (cf. conftest).
+pytestmark = pytest.mark.usefixtures("date_du_jour_figee")
