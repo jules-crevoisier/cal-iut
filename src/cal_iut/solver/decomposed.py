@@ -1414,6 +1414,10 @@ def solve_week_detail(
     # utilisé en routine (fixed=False par défaut, résolution normale = la
     # meilleure semaine possible).
     stop_at_first_solution: bool = False,
+    # Salles uniques (Studio, A.018, amphi…) : `(exigences, salles libres par
+    # créneau)` pour CETTE semaine, cf. `solver/salles_rares.py`. Une seule
+    # semaine à la fois (ignoré pour une régénération jointe).
+    salles_rares_locales: tuple[dict[str, str], dict[str, list[int]]] | None = None,
 ) -> tuple[str, dict[str, int]]:
     """
     Étage 3 : placement jour/créneau à pleine fidélité, pour les séances d'UNE
@@ -1572,6 +1576,13 @@ def solve_week_detail(
                     enseignant_sessions[f"ENS:{code}"].append(s.id)
         objective_terms += add_intra_day_gap_penalties(
             model, session_starts, enseignant_sessions, num_weeks, POIDS_JOURNEE_COMPACTE
+        )
+
+    if salles_rares_locales and num_weeks == 1:
+        from cal_iut.solver.salles_rares import add_rare_room_penalties
+
+        objective_terms += add_rare_room_penalties(
+            model, week_sessions, session_starts, salles_rares_locales[0], salles_rares_locales[1]
         )
 
     if cm_spread_weight > 0:
@@ -2138,6 +2149,7 @@ def _solve_week_with_retry(
     # tentatives standard), jamais en routine.
     long_budget: float | None = None,
     long_budget_seeds: int = 8,
+    salles_rares: object | None = None,
 ) -> tuple[str, dict[str, int]]:
     # Semaine locale 0 (une seule semaine par appel ici, cf. `solve_week_detail`
     # docstring — le cas multi-semaines jointes est réservé à la régénération
@@ -2229,6 +2241,7 @@ def _solve_week_with_retry(
             # objectifs mous — cf. docstring de `stop_at_first_solution` sur
             # `solve_week_detail`.
             stop_at_first_solution=long_budget is not None,
+            salles_rares_locales=salles_rares.pour_la_semaine(w) if salles_rares else None,
         )
         if status_name in ("OPTIMAL", "FEASIBLE"):
             break
@@ -2421,6 +2434,9 @@ def solve_decomposed(
     # d'avant le 26/08/2026 : l'étage 2 décide une fois, sans jamais apprendre
     # de ses échecs.
     benders_rounds: int = 3,
+    # Salles uniques à ne pas surcharger (`solver/salles_rares.py`). None =
+    # le calcul ignore les salles, comme avant le 30/11/2026.
+    salles_rares: object | None = None,
 ):
     """
     Orchestrateur : étage 2 (`assign_weeks`) puis étage 3 (`solve_week_detail`
@@ -2663,6 +2679,7 @@ def solve_decomposed(
                 sae_supervisor_weight=sae_supervisor_weight,
                 long_budget=long_budget,
                 long_budget_seeds=last_resort_seeds,
+                salles_rares=salles_rares,
             )
             return w, status_name, local_times
 
