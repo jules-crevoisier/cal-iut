@@ -54,6 +54,9 @@ services:
       CAL_IUT_PUBLIC_URL: ${CAL_IUT_PUBLIC_URL}
       # MCP distant (`POST /mcp`) — absent ou vide → 503, login site inchangé.
       CAL_IUT_MCP_TOKEN: ${CAL_IUT_MCP_TOKEN}
+      # Jeton des flux MMI Prévi (« Récupérer depuis MMI Prévi ») : valeur
+      # posée dans Dokploy, jamais ici. Absent ou vide, le bouton est grisé.
+      CAL_IUT_MMI_PREVI_JETON: ${CAL_IUT_MMI_PREVI_JETON:-}
       # Règles d'envoi Celcat (WR100BU, PTUT — celcat.yaml::regles_envoi) :
       # `off` tant que l'administrateur ne les a pas essayées
       # (docs/A-TESTER-SUR-CELCAT.md). MÊME valeur que pour `celcat-nuit`.
