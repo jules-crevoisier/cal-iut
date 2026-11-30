@@ -67,6 +67,12 @@ services:
       CAL_IUT_SMTP_PASSWORD: ${CAL_IUT_SMTP_PASSWORD:-}
       CAL_IUT_SMTP_FROM: ${CAL_IUT_SMTP_FROM:-}
       CAL_IUT_SMTP_SECURITE: ${CAL_IUT_SMTP_SECURITE:-starttls}
+      # Jeton personnel des flux MMI Prévi (bouton « Récupérer depuis MMI
+      # Prévi », ingestion/mmi_previ.py). Sans cette ligne, la variable posée
+      # dans Dokploy n'arrivait jamais jusqu'à l'application. Vide : le
+      # bouton reste indisponible et la copie livrée sert.
+      CAL_IUT_MMI_PREVI_JETON: ${CAL_IUT_MMI_PREVI_JETON:-}
+      CAL_IUT_MMI_PREVI_URL: ${CAL_IUT_MMI_PREVI_URL:-}
     volumes:
       # `data/state/` SEULEMENT (pas `data/` en entier) — sépare la config
       # (rafraîchie à chaque déploiement, hors du volume) de l'état

@@ -1,5 +1,7 @@
 """Fusion des exports maquette et progression."""
 
+import re
+
 from cal_iut.models.entities import (
     Course,
     OrdonnancementPosition,
@@ -21,6 +23,47 @@ def _parse_parcours(parcours: str) -> tuple[str, str | None, str | None]:
     if len(parts) == 2:
         return annee, parts[1], None
     return annee, parts[1], parts[2]
+
+
+_ANNEE_DU_PARCOURS = re.compile(r"^BUT(\d)(?=$|-)")
+_SEMESTRE = re.compile(r"^S(\d)$")
+
+
+def parcours_de_l_annee(semestre: str, parcours: str) -> str:
+    """Le parcours, remis sur l'année que dit le semestre.
+
+    Dans MMI Prévi, des modules du S6 des alternants CréaCom (WRA601C,
+    WRA602C, WRA603C, WSA610C, WSA611C) sont rattachés à « BUT2-CREACOM-FC » :
+    leurs séances partaient chez les deuxième année, sur le calendrier
+    d'alternance des deuxième année. Le semestre fait foi (S1-S2 = BUT1,
+    S3-S4 = BUT2, S5-S6 = BUT3) : seule l'année du parcours est corrigée, la
+    filière et le régime restent ceux de la maquette."""
+    sem = _SEMESTRE.match(semestre)
+    if not sem or not _ANNEE_DU_PARCOURS.match(parcours):
+        return parcours
+    annee = (int(sem.group(1)) + 1) // 2
+    return _ANNEE_DU_PARCOURS.sub(f"BUT{annee}", parcours, count=1)
+
+
+def rattachements_corriges(*exports: list[dict[str, object]]) -> list[dict[str, str]]:
+    """Les modules dont le parcours a été remis sur l'année de leur semestre,
+    pour le dire à l'écran (une fois par module)."""
+    vus: dict[tuple[str, str, str], dict[str, str]] = {}
+    for export in exports:
+        for item in export:
+            semestre, parcours = str(item["semestre"]), str(item["parcours"])
+            corrige = parcours_de_l_annee(semestre, parcours)
+            if corrige != parcours:
+                vus[(str(item["code_matiere"]), semestre, parcours)] = {
+                    "code": str(item["code_matiere"]), "semestre": semestre,
+                    "parcours_maquette": parcours, "parcours": corrige,
+                }
+    return [vus[cle] for cle in sorted(vus)]
+
+
+def _cle(item: dict[str, object]) -> tuple[str, str, str]:
+    semestre = str(item["semestre"])
+    return str(item["code_matiere"]), semestre, parcours_de_l_annee(semestre, str(item["parcours"]))
 
 
 def _teacher_from_raw(raw: dict[str, object]) -> Teacher:
@@ -51,20 +94,19 @@ def merge_exports(
     """Fusionne les deux exports par clé (code_matiere, semestre, parcours)."""
     maquette_index: dict[tuple[str, str, str], dict[str, object]] = {}
     for item in maquette:
-        key = (str(item["code_matiere"]), str(item["semestre"]), str(item["parcours"]))
-        maquette_index[key] = item
+        maquette_index[_cle(item)] = item
 
     courses: list[Course] = []
     seen_keys: set[tuple[str, str, str]] = set()
 
     for prog in progression:
-        key = (str(prog["code_matiere"]), str(prog["semestre"]), str(prog["parcours"]))
+        key = _cle(prog)
         seen_keys.add(key)
         maq = maquette_index.get(key, {})
         maquette_data = maq.get("maquette") or {}
         total = maq.get("total") or prog.get("volumes") or {}
 
-        annee, filiere, mode = _parse_parcours(str(prog["parcours"]))
+        annee, filiere, mode = _parse_parcours(key[2])
         groupes = prog.get("groupes") or maquette_data.get("groupes") or {}
 
         ordonnancement = [
@@ -85,7 +127,7 @@ def merge_exports(
                 code=str(prog["code_matiere"]),
                 name=str(prog["nom_matiere"]),
                 semestre=str(prog["semestre"]),
-                parcours=str(prog["parcours"]),
+                parcours=key[2],
                 annee=annee,
                 filiere=filiere,
                 mode=mode,
@@ -113,7 +155,7 @@ def merge_exports(
     for key, maq in maquette_index.items():
         if key in seen_keys:
             continue
-        annee, filiere, mode = _parse_parcours(str(maq["parcours"]))
+        annee, filiere, mode = _parse_parcours(key[2])
         maquette_data = maq.get("maquette") or {}
         total = maq.get("total") or {}
         groupes = maquette_data.get("groupes") or {}
@@ -123,7 +165,7 @@ def merge_exports(
                 code=str(maq["code_matiere"]),
                 name=str(maq["nom_matiere"]),
                 semestre=str(maq["semestre"]),
-                parcours=str(maq["parcours"]),
+                parcours=key[2],
                 annee=annee,
                 filiere=filiere,
                 mode=mode,

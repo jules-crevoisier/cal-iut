@@ -63,6 +63,9 @@ def _audit_simule(monkeypatch, constats: list[dict]) -> None:
         }
 
     monkeypatch.setattr(verification, "rapport_des_donnees", _rapport)
+    # La maquette livrée range des modules du S6 en deuxième année : ce
+    # constat-là a ses propres tests (test_annee_du_parcours_2026_11_30.py).
+    monkeypatch.setattr(verification, "controle_des_rattachements", lambda racine, groupe: [])
 
 
 def test_les_donnees_du_depot_ne_bloquent_aucun_des_deux_semestres(admin):
