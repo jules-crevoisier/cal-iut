@@ -3257,8 +3257,14 @@ def _contexte_dur_detaille(
                     extra_blocked.add((week, jour, slot))
 
     # Jeudi après-midi réservé aux PAC — jamais pour la FC.
+    # Exception (tâche #45, 25/11/2026) : en janvier, les PAC ne reprennent
+    # pas encore (février) — le jeudi après-midi redevient posable pour la FI
+    # en placement manuel, avec un simple avertissement (cf.
+    # `_avertissement_jeudi_fi_janvier`). Le solveur garde son verrou.
     if "FC" not in session.parcours:
         for week in range(n_weeks):
+            if _jeudi_fi_en_janvier(state, session, week):
+                continue
             for slot in (3, 4, 5):
                 extra_blocked.add((week, 3, slot))
 
@@ -3551,6 +3557,39 @@ def _teacher_availability_violations(state: object, session: object, week: int, 
     ]
 
 
+JEUDI_FI_JANVIER_AVERTISSEMENT = (
+    "Attention : vous positionnez une séance le jeudi après-midi pour un parcours FI."
+)
+
+
+def _jeudi_fi_en_janvier(state: object, session: object, week: int) -> bool:
+    """Vrai si le jeudi de la semaine `week` tombe en janvier pour une séance
+    FI (parcours sans « FC ») : les PAC ne reprennent qu'en février, le jeudi
+    après-midi y est donc posable (tâche #45)."""
+    if "FC" in (getattr(session, "parcours", "") or ""):
+        return False
+    try:
+        offset = semester_week_offset(state.calendar, session.semestre)
+        jeudi = state.calendar.week_day_to_date(offset + week, 3)
+    except Exception:
+        return False
+    return jeudi is not None and jeudi.month == 1
+
+
+def _avertissement_jeudi_fi_janvier(
+    state: object, session: object, week: int, day: int, slot: int, duration: int | None = None
+) -> list[str]:
+    """Avertissement NON bloquant pour une séance FI posée sur le jeudi
+    après-midi (créneaux 3 à 5) en janvier."""
+    if day != 3 or not _jeudi_fi_en_janvier(state, session, week):
+        return []
+    duree = duration or getattr(session, "duration_slots", None) or 1
+    if slot + duree - 1 < 3 or slot > 5:
+        return []
+    return [JEUDI_FI_JANVIER_AVERTISSEMENT]
+
+
+
 def _conflits_deplacement(
     state: object, session: object, week: int, day: int, slot: int
 ) -> tuple[list[str], list[str]]:
@@ -3791,6 +3830,8 @@ def validate_placement(session_id: str, body: MoveSessionRequest) -> ValidationR
     hard = verrou_semaine + institutional + pedago + result.hard_conflicts
     blocking = list(institutional)
     soft = list(result.soft_warnings)
+    if session:
+        soft += _avertissement_jeudi_fi_janvier(state, session, body.week, body.day, body.slot)
     valide = not blocking and not hard
     suggestions, note = ([], None) if valide else _suggestions_for(state, session_id, match)
     return ValidationResponse(
@@ -3897,6 +3938,10 @@ def move_session(session_id: str, body: MoveSessionRequest) -> PlacementResponse
     _refuser_si_salle_externe_stricte(
         occupations_externes.appliquer_salle(state, session, target_room_id, body.week, body.day, body.slot, validation)
     )
+    if session:
+        validation.soft_warnings.extend(
+            _avertissement_jeudi_fi_janvier(state, session, body.week, body.day, body.slot)
+        )
 
     if not validation.valid and not body.force:
         suggestions, note = _suggestions_for(state, session_id, match)
@@ -6321,6 +6366,9 @@ def placer_seance(session_id: str, body: MoveSessionRequest) -> PlacementRespons
     )
     _refuser_si_salle_externe_stricte(
         occupations_externes.appliquer_salle(state, session, salle_id, body.week, body.day, body.slot, validation)
+    )
+    validation.soft_warnings.extend(
+        _avertissement_jeudi_fi_janvier(state, session, body.week, body.day, body.slot)
     )
     if not validation.valid and not body.force:
         raise HTTPException(409, detail={
