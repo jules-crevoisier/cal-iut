@@ -358,3 +358,8 @@ def test_aucun_endpoint_ne_reste_sans_protection() -> None:
     from cal_iut.api.main import _verifier_couverture_auth
 
     assert _verifier_couverture_auth() == []
+
+
+# Ces tests placent des séances sur des semaines de l'automne 2026 : date figée
+# pour qu'ils ne dépendent pas du jour où la CI tourne (cf. conftest).
+pytestmark = pytest.mark.usefixtures("date_du_jour_figee")

@@ -162,3 +162,8 @@ room_assignment_rules:""", 1)
     ressources = occ.ressources_depuis_config(occ.ConfigOccupations(), tmp_path)
     nouvelle = next(r for r in ressources if r.code == "z999")
     assert nouvelle.celcat == "Z.999"
+
+
+# Ces tests placent des séances sur des semaines de l'automne 2026 : date figée
+# pour qu'ils ne dépendent pas du jour où la CI tourne (cf. conftest).
+pytestmark = pytest.mark.usefixtures("date_du_jour_figee")
