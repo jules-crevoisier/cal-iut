@@ -251,9 +251,81 @@ def publier(run_id: int) -> dict[str, object]:
     }
 
 
+class ImportRefuse(ValueError):
+    pass
+
+
+def importer(
+    groupe: str,
+    placements: list[dict[str, object]],
+    *,
+    status: str = "FEASIBLE",
+    objective_value: int | None = None,
+    gap_penalty: int = 0,
+) -> dict[str, object]:
+    """Enregistre comme BROUILLON un emploi du temps calculé ailleurs
+    (`cal-iut poste envoyer`, cf. `generation/poste.py`).
+
+    Le calcul a dû partir des mêmes données que le serveur : chaque séance
+    placée doit exister ici, sinon le brouillon est refusé en entier (un
+    planning calculé sur une autre maquette ne se relit pas à moitié).
+    Comme toute génération, rien n'entre en service et rien ne part vers
+    Celcat.
+    """
+    from cal_iut.db.repository import ETAT_BROUILLON
+    from cal_iut.ingestion.pipeline import run_ingestion
+
+    if groupe not in GROUPES:
+        raise ImportRefuse(f"Groupe de semestres inconnu : {groupe!r}")
+    if not placements:
+        raise ImportRefuse("Aucune séance placée dans cet envoi.")
+    service = get_state()
+    attendues = {s.id for s in run_ingestion(service.config_dir, semestre_group=groupe).sessions}
+    recues = [str(p.get("session_id") or "") for p in placements]
+    inconnues = sorted({i for i in recues if i not in attendues})
+    if inconnues:
+        raise ImportRefuse(
+            f"{len(inconnues)} séance(s) de cet envoi n'existent pas sur ce serveur "
+            f"(par exemple {inconnues[0]}) : le calcul n'est pas parti des mêmes données. "
+            "Récupérez les données du serveur, puis relancez le calcul."
+        )
+    if len(set(recues)) != len(recues):
+        raise ImportRefuse("Une même séance est placée deux fois dans cet envoi.")
+    salles = {salle.id for salle in service.rooms}
+    for p in placements:
+        try:
+            semaine, jour, creneau = int(p["week"]), int(p["day"]), int(p["slot"])  # type: ignore[call-overload]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ImportRefuse(f"Placement illisible pour la séance {p.get('session_id')}.") from exc
+        if not (0 <= semaine < 60 and 0 <= jour < 5 and 0 <= creneau < 6):
+            raise ImportRefuse(f"Placement hors de la grille pour la séance {p.get('session_id')}.")
+        if not p.get("course_code"):
+            raise ImportRefuse(f"Placement sans module pour la séance {p.get('session_id')}.")
+        if p.get("room_id") and p["room_id"] not in salles:
+            raise ImportRefuse(f"Salle inconnue de ce serveur : {p['room_id']}.")
+    run = get_repo().save_run(
+        parcours="MMI",
+        semestre=groupe.upper(),
+        status=status,
+        objective_value=objective_value,
+        gap_penalty=gap_penalty,
+        weeks=max(int(p["week"]) for p in placements) + 1,  # type: ignore[call-overload]
+        solver_placements=placements,
+        current_placements=[],
+        etat=ETAT_BROUILLON,
+    )
+    oublier()
+    return {
+        **_resume(run, len(placements)),
+        "seances_du_semestre": len(attendues),
+        "non_placees": len(attendues) - len(placements),
+    }
+
+
 # ── Routes (administrateurs) ───────────────────────────────────────────
 
 from fastapi import APIRouter, Depends, HTTPException, Response  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
 
 from cal_iut.api import accounts  # noqa: E402
 
@@ -263,6 +335,30 @@ router = APIRouter(prefix="/brouillons", dependencies=[Depends(accounts.require_
 @router.get("")
 def lister_brouillons() -> dict[str, object]:
     return lister()
+
+
+class ImportRequest(BaseModel):
+    semestre_group: str = Field(description="« odd » (S1, S3, S5) ou « even » (S2, S4, S6)")
+    placements: list[dict[str, object]]
+    status: str = "FEASIBLE"
+    objective_value: int | None = None
+    gap_penalty: int = 0
+    origine: dict[str, object] | None = None
+
+
+@router.post("/importer", status_code=201)
+def importer_brouillon(demande: ImportRequest) -> dict[str, object]:
+    """Dépose un emploi du temps calculé sur un poste (cf. `importer`)."""
+    try:
+        return importer(
+            demande.semestre_group,
+            demande.placements,
+            status=demande.status,
+            objective_value=demande.objective_value,
+            gap_penalty=demande.gap_penalty,
+        )
+    except ImportRefuse as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("/{run_id}/app-state")

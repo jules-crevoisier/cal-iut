@@ -630,6 +630,102 @@ def cmd_load_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_poste(args: argparse.Namespace) -> int:
+    """Calculer un semestre sur ce poste avec les données de la production,
+    puis déposer le résultat en production comme brouillon. Cf.
+    `cal_iut/generation/poste.py`."""
+    from dotenv import load_dotenv
+
+    from cal_iut.generation import poste, taches
+    from cal_iut.sync.prod import SyncError, prod_depuis_env
+
+    load_dotenv()
+
+    if args.action == "generer":
+        demande: dict[str, object] = {"semestre_group": args.semestre_group}
+        for cle in ("tentatives", "heures", "num_workers"):
+            if getattr(args, cle) is not None:
+                demande[cle] = getattr(args, cle)
+        try:
+            etat = poste.generer(demande)
+        except taches.GenerationDejaEnCours as exc:
+            print(
+                f"Une génération est déjà en cours sur ce poste ({exc.etat['id']}).\n"
+                "Si elle a été interrompue, supprimer son dossier dans data/state/generations/.",
+                file=sys.stderr,
+            )
+            return 1
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(f"\nGénération {etat['id']} : {etat['statut']}")
+        if etat.get("erreur"):
+            print(f"  {etat['erreur']}")
+        resultat = etat.get("resultat") or {}
+        if resultat:
+            print(
+                f"  {resultat['placees']} séances placées sur {resultat['a_placer']}, "
+                f"{len(resultat['non_placees'])} à placer à la main, {resultat['sans_salle']} sans salle"
+            )
+        if etat["statut"] == "terminee":
+            print("  Pour l'envoyer en production comme brouillon : cal-iut poste envoyer")
+        return 0 if etat["statut"] == "terminee" else 1
+
+    try:
+        distante = prod_depuis_env()
+    except SyncError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    try:
+        with distante:
+            if args.action == "recuperer":
+                if taches.active() is not None:
+                    print("Une génération est en cours sur ce poste : ses données ne se remplacent pas.", file=sys.stderr)
+                    return 1
+                r = distante.client.get("/generations/dossier", timeout=120.0)
+                if r.status_code != 200:
+                    print(f"Refusé par la production (HTTP {r.status_code}) : {r.text[:300]}", file=sys.stderr)
+                    return 1
+                fait = poste.installer(r.content)
+                print(f"Données de la production du {fait['exporte_le']} : {fait['fichiers']} fichier(s) déposé(s).")
+                print(f"  {len(fait['prives_appliques'])} fichier(s) privé(s) des enseignants appliqué(s) sur le dépôt.")
+                if fait["prives_appliques"] and not fait["masques_a_git"]:
+                    print("  ATTENTION : ils n'ont pas pu être masqués à git. Ne PAS les commiter (dépôt public).")
+                return 0
+
+            # action == "envoyer"
+            if args.generation:
+                try:
+                    etat = taches.lire(args.generation)
+                except taches.GenerationIntrouvable:
+                    print(f"Génération introuvable : {args.generation}", file=sys.stderr)
+                    return 1
+            else:
+                etat = poste.derniere_terminee(args.semestre_group)
+                if etat is None:
+                    print("Aucune génération terminée sur ce poste.", file=sys.stderr)
+                    return 1
+            corps = poste.planning_a_envoyer(etat)
+            print(f"Génération {etat['id']} : {len(corps['placements'])} séances placées ({corps['semestre_group']}).")
+            if not args.appliquer:
+                print("SIMULATION : rien n'est envoyé. Relancer avec `--appliquer` pour déposer le brouillon.")
+                return 0
+            r = distante.client.post("/brouillons/importer", json=corps, timeout=120.0)
+            if r.status_code != 201:
+                print(f"Refusé par la production (HTTP {r.status_code}) : {r.text[:500]}", file=sys.stderr)
+                return 1
+            recu = r.json()
+            print(
+                f"Brouillon n° {recu['run_id']} déposé : {recu['placements']} séances, "
+                f"{recu['non_placees']} non placée(s). À relire sur l'écran « Nouveau semestre »."
+            )
+            return 0
+    except SyncError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
 def cmd_prod(args: argparse.Namespace) -> int:
     """Compare / tire / pousse le planning entre le poste local et la
     production. Cf. `cal_iut/sync/prod.py` pour le pourquoi de chaque choix.
@@ -1793,6 +1889,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     prod_parser.add_argument("--detail", type=int, default=10, help="lignes affichées par catégorie")
     prod_parser.set_defaults(func=cmd_prod)
+
+    poste_parser = sub.add_parser(
+        "poste",
+        help="Calculer un semestre sur ce poste avec les données de la production (cf. generation/poste.py)",
+    )
+    poste_parser.add_argument(
+        "action",
+        choices=["recuperer", "generer", "envoyer"],
+        help="recuperer = prod -> poste (données du calcul) ; generer = calcul ici ; envoyer = brouillon -> prod",
+    )
+    poste_parser.add_argument("--semestre-group", choices=["odd", "even"], default="even")
+    poste_parser.add_argument("--tentatives", type=int, default=None)
+    poste_parser.add_argument("--heures", type=float, default=None)
+    poste_parser.add_argument("--num-workers", type=int, default=None, dest="num_workers")
+    poste_parser.add_argument("--generation", default=None, help="envoyer : identifiant (défaut : la dernière terminée)")
+    poste_parser.add_argument(
+        "--appliquer", action="store_true",
+        help="envoyer : déposer RÉELLEMENT le brouillon (sans ce drapeau, simple simulation)",
+    )
+    poste_parser.set_defaults(func=cmd_poste)
 
     lisser_parser = sub.add_parser(
         "lisser",

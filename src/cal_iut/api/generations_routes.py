@@ -9,7 +9,7 @@ service n'est pas modifié et rien ne part vers Celcat.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from cal_iut.api import accounts
@@ -1431,6 +1431,24 @@ def retirer_un_cours_hors_maquette(groupe: str, identifiant: str) -> dict:
         raise HTTPException(404, "Module introuvable.")
     _regles_changees()
     return _cours_hors_maquette(groupe)
+
+
+@router.get("/dossier")
+def dossier_de_generation() -> Response:
+    """Ce qu'il faut pour calculer ce semestre AILLEURS que sur le serveur
+    (`cal-iut poste recuperer`, cf. `generation/poste.py`) : réglages saisis
+    à l'écran, fichiers privés des enseignants, maquette récupérée, relevé
+    Celcat. Données personnelles : administrateurs seulement, jamais en cache."""
+    from cal_iut.generation import poste
+
+    return Response(
+        poste.exporter(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="cal-iut-dossier-generation.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/verification/{groupe}")
