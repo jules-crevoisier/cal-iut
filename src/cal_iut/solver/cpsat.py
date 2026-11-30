@@ -197,6 +197,9 @@ class SolverConfig:
     # logiques, cf. `decomposed._cuts_from_failed_weeks`). 0 = l'étage 2 décide
     # une fois pour toutes, sans jamais apprendre de ses échecs.
     benders_rounds: int = 3
+    # Salles uniques à ne pas surcharger (cf. `solver/salles_rares.py`) ;
+    # chemin décomposé seulement. None = le calcul ignore les salles.
+    salles_rares: object | None = None
     random_seed: int = 2027  # même graine à chaque palier d'un même run
     data_root: Path | None = None
     # Résolution en paliers (`solve_tiered`) : fraction de `time_limit_seconds`
@@ -977,6 +980,7 @@ class TimetableSolver:
                 last_resort_seconds=self.config.last_resort_seconds,
                 last_resort_seeds=self.config.last_resort_seeds,
                 benders_rounds=self.config.benders_rounds,
+                salles_rares=self.config.salles_rares,
             )
             if not result.status.startswith("PARTIAL_WEEKS_FAILED"):
                 return result

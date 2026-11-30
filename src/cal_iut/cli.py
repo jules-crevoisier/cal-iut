@@ -47,6 +47,25 @@ def _salles_du_calcul(config_dir: Path) -> list:
         return salles
 
 
+def _salles_deja_prises(config_dir: Path, calendar, semestre: str | None) -> dict[str, set[int]]:
+    """Salles réservées par des tiers (écran Réglages) et salles prises dans
+    Celcat (autres départements, cours restants), en créneaux comptés depuis
+    le début du semestre calculé — le repère des placements du calcul.
+
+    Avant le 30/11/2026 les réservations saisies étaient comptées depuis la
+    rentrée, quel que soit le semestre : au semestre pair elles tombaient
+    cinq mois trop tôt et n'étaient donc jamais respectées."""
+    from types import SimpleNamespace
+
+    from cal_iut.api.occupations_externes import reservations_effectives
+    from cal_iut.calendar.academic import semester_week_offset
+    from cal_iut.ingestion.config_loader import load_room_reservations
+
+    decalage = semester_week_offset(calendar, semestre) if (calendar is not None and semestre) else 0
+    reservees = load_room_reservations(config_dir, calendar, decalage)
+    return reservations_effectives(SimpleNamespace(calendar=calendar, room_reservations=reservees), semestre)
+
+
 def cmd_fetch(args: argparse.Namespace) -> int:
     output = Path(args.output)
     maquette, progression = fetch_all_exports_sync()
@@ -480,7 +499,6 @@ def cmd_solve(args: argparse.Namespace) -> int:
             fc_weekly_cap_slots=choisis["alternants"],
             teacher_weekly_cap_slots=choisis["enseignant"],
         )
-    solver = TimetableSolver(SolverConfig(**solver_config_kwargs))
     if semestre_group:
         semestre = SEMESTRE_GROUP_ANCHOR[semestre_group]
         found = {s.semestre for s in sessions}
@@ -493,6 +511,25 @@ def cmd_solve(args: argparse.Namespace) -> int:
             )
     else:
         semestre = sessions[0].semestre if sessions else None
+
+    # Salles, règles d'attribution et salles déjà prises (réservations +
+    # Celcat) : lues AVANT le calcul, qui s'en sert pour ne pas surcharger
+    # les salles uniques, puis par l'attribution des salles.
+    rooms = _salles_du_calcul(config_dir)
+    rules = parse_room_rules(load_room_assignment_rules(config_dir))
+    reservees = _salles_deja_prises(config_dir, bundle.calendar, semestre)
+    salles_rares = None
+    if args.decomposed and not args.no_rooms:
+        from cal_iut.solver import salles_rares as rares
+
+        salles_rares = rares.construire(sessions, rooms, rules, reservees)
+        solver_config_kwargs["salles_rares"] = salles_rares
+        if salles_rares:
+            print(
+                f"Salles uniques : {len(salles_rares.exigences)} séances en exigent une "
+                f"({', '.join(sorted(salles_rares.salles))})"
+            )
+    solver = TimetableSolver(SolverConfig(**solver_config_kwargs))
 
     hints = None
     if args.warm_start:
@@ -535,21 +572,6 @@ def cmd_solve(args: argparse.Namespace) -> int:
     room_data: list[dict[str, object]] = []
 
     if not args.no_rooms and result.status in ("OPTIMAL", "FEASIBLE"):
-        rooms = _salles_du_calcul(config_dir)
-        rules = parse_room_rules(load_room_assignment_rules(config_dir))
-        # Salles réservées par des tiers : le solveur ne modélise pas les
-        # salles, l'attribution est le seul endroit où les honorer.
-        from cal_iut.ingestion.config_loader import load_room_reservations
-
-        reservees = load_room_reservations(config_dir, bundle.calendar)
-        # + salles prises dans Celcat (autres départements, cours restants).
-        from types import SimpleNamespace
-
-        from cal_iut.api.occupations_externes import reservations_effectives
-
-        reservees = reservations_effectives(
-            SimpleNamespace(calendar=bundle.calendar, room_reservations=reservees), semestre
-        )
         with_rooms = assign_rooms(
             placements, sessions_by_id, rooms, groups, rules, duos, reserved=reservees
         )
@@ -593,6 +615,14 @@ def cmd_solve(args: argparse.Namespace) -> int:
         "placements": room_data,
         "quality": quality.__dict__ if quality else None,
     }
+    if salles_rares:
+        from cal_iut.solver.salles_rares import depassements
+
+        en_trop = depassements(
+            placements, salles_rares, {s.id: max(1, s.duration_slots) for s in sessions}
+        )
+        payload["salles_uniques"] = {"seances": len(salles_rares.exigences), "depassements": en_trop}
+        print(f"  Salles uniques : {len(en_trop)} créneau(x) avec plus de séances que de salles libres")
     output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"Solver status: {result.status}")

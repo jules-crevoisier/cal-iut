@@ -296,6 +296,13 @@ room_assignment_rules:
     preferred_room_types: [tp_standard, standard]
     fallback_room_types: [tp_mac]
 
+  # -- Semestre pair (30/11/2026) : les règles par module ci-dessous ne
+  # citaient que les codes du S1 (WR1xx). Les modules du S2 portent le même
+  # numéro et le même intitulé (WR107 et WR207 « Écriture multimédia »,
+  # WR108/WR208 « Production graphique », WR110/WR210 « Production audio et
+  # vidéo »…) : chaque règle cite maintenant aussi le code du S2, pour que le
+  # Studio, H.009 et H.103 soient demandés au printemps comme à l'automne.
+
   # -- BUT3-DEV-FC : cohorte de 8-10, petites salles en priorité --
   # Retour utilisateur (07/08/2026) : "pour les 3e année dev FC il faut les
   # mettre dans la H.005 le plus souvent possible ou les petites salles car
@@ -324,104 +331,106 @@ room_assignment_rules:
     fallback_room_types: [tp_mac, td_design]
 
   # -- WR101/WR102 (Anglais / Renforcé) : H.103 systématique, tous parcours --
-  - course_code_patterns: ["WR101", "WR102", "WRA1*", "WR301D", "WR302D"]
+  - # Semestre pair ajouté le 30/11/2026 : WR201/WR202 (S2), WR401D et WRA401M
+    # (S4). Sans eux l'anglais du printemps partait en salle ordinaire.
+    course_code_patterns: ["WR101", "WR102", "WRA1*", "WR301D", "WR302D", "WR201", "WR202", "WR401D", "WRA401M"]
     session_types: [TD, TP]
     preferred_room_types: [tp_anglais]
     fallback_room_types: [standard]
 
   # -- WR103 (Ergonomie) : TD en parallèle, salles couplées en priorité --
-  - course_code_patterns: ["WR103"]
+  - course_code_patterns: ["WR103", "WR203"]
     session_types: [CM]
     preferred_room_types: [amphi]
     fallback_room_types: [standard]
-  - course_code_patterns: ["WR103"]
+  - course_code_patterns: ["WR103", "WR203"]
     session_types: [TD]
     preferred_room_types: [standard]
     fallback_room_types: [studio_av, tp_mac]
 
   # -- WR104 (Culture numérique) : Martial Martin seul, pool 1er étage --
-  - course_code_patterns: ["WR104"]
+  - course_code_patterns: ["WR104", "WR204"]
     session_types: [TD]
     preferred_room_types: [standard]
     fallback_room_types: [tp_standard]
 
   # -- WR105 (Stratégies com.) : pool 1er étage --
-  - course_code_patterns: ["WR105"]
+  - course_code_patterns: ["WR105", "WR205"]
     session_types: [TD]
     preferred_room_types: [standard]
     fallback_room_types: [tp_standard]
 
   # -- WR106 (Expression) : TP priorité vraies salles TP avant TD, H.009 basse
   #    priorité, H.016 dernier recours strict --
-  - course_code_patterns: ["WR106"]
+  - course_code_patterns: ["WR106", "WR206"]
     session_types: [TD]
     preferred_room_types: [standard]
     fallback_room_types: [tp_standard, td_design, tp_mac]
-  - course_code_patterns: ["WR106"]
+  - course_code_patterns: ["WR106", "WR206"]
     session_types: [TP]
     preferred_room_types: [tp_standard, tp_anglais]
     fallback_room_types: [td_design, tp_mac]
 
   # -- WR107 (Écriture multimédia) : TD Studio puis pool 1er étage,
   #    TP H.103 (îlots), malus H.007/H.008 --
-  - course_code_patterns: ["WR107"]
+  - course_code_patterns: ["WR107", "WR207"]
     session_types: [CM]
     preferred_room_types: [amphi]
     fallback_room_types: [standard]  # 2e CM = évaluation -> voir a018 en dur si besoin
-  - course_code_patterns: ["WR107"]
+  - course_code_patterns: ["WR107", "WR207"]
     session_types: [TD]
     preferred_room_types: [studio_av]
     fallback_room_types: [standard]
-  - course_code_patterns: ["WR107"]
+  - course_code_patterns: ["WR107", "WR207"]
     session_types: [TP]
     preferred_room_types: [tp_anglais]
     fallback_room_types: [tp_standard]
 
   # -- WR108/WR109 (Production graphique / Culture artistique) : H.009 priorité,
   #    repli H.006 --
-  - course_code_patterns: ["WR108", "WR109"]
+  - course_code_patterns: ["WR108", "WR109", "WR208", "WR209"]
     session_types: [TD, TP]
     preferred_room_types: [td_design]
     fallback_room_types: [tp_standard]
 
   # -- WR110 (Prod. audio/vidéo) : TD 4 salles en parallèle dont Studio,
   #    TP duos synchronisés au Studio --
-  - course_code_patterns: ["WR110"]
+  - course_code_patterns: ["WR110", "WR210"]
     session_types: [TD]
     preferred_room_types: [studio_av, standard]
     fallback_room_types: [tp_standard]
-  - course_code_patterns: ["WR110"]
+  - course_code_patterns: ["WR110", "WR210"]
     session_types: [TP]
     preferred_room_types: [studio_av]
     fallback_room_types: [tp_standard]
 
   # -- WR112/WR113 (Intégration / Dev Web) : duos synchronisés, salles couplées --
-  - course_code_patterns: ["WR112", "WR113"]
+  - course_code_patterns: ["WR112", "WR113", "WR212", "WR213"]
     session_types: [TD, TP]
     preferred_room_types: [tp_standard, standard]
     fallback_room_types: [tp_vr_reseaux]
 
   # -- WR115 (Hébergement) / WR116 (Repr. traitement info) : salles classiques,
   #    malus H.016/H.017/H.009 (donc absentes des listes ci-dessous) --
-  - course_code_patterns: ["WR115", "WR116"]
+  - course_code_patterns: ["WR115", "WR116", "WR215", "WR216"]
     session_types: [TD, TP]
     preferred_room_types: [standard, tp_standard]
     fallback_room_types: [tp_vr_reseaux]
 
   # -- WR117 (Gestion de projet) : pas de parallélisme requis, salles classiques --
-  - course_code_patterns: ["WR117"]
+  - course_code_patterns: ["WR117", "WR217"]
     session_types: [TD, TP]
     preferred_room_types: [standard]
     fallback_room_types: [tp_standard]
 
   # -- WR118 (Éco/gestion/droit) / WR119 (PPP) : préférence 1er étage --
-  - course_code_patterns: ["WR118", "WR119"]
+  - course_code_patterns: ["WR118", "WR119", "WR218", "WR219"]
     session_types: [TD]
     preferred_room_types: [standard]
     fallback_room_types: [tp_standard]
 
   # -- WR120 (Soutien) : 4 enseignants en parallèle, salles classiques --
-  - course_code_patterns: ["WR120"]
+  - course_code_patterns: ["WR120", "WR220"]
     session_types: [TD]
     preferred_room_types: [standard]
     fallback_room_types: [tp_standard]
