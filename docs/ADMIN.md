@@ -846,6 +846,20 @@ Dès que le semestre impair (S1, S3, S5) et le semestre pair (S2, S4, S6) ont ch
 
 Tant qu'un seul semestre est en service, rien ne change et le sélecteur n'apparaît pas.
 
+### Calculer sur un poste plutôt que sur le serveur
+
+Le serveur n'a que deux cœurs : une génération y dure des heures. On peut la faire sur un poste de bureau, avec les données de la production, puis déposer le résultat en production comme brouillon.
+
+Sur le poste, dans un dossier du dépôt à jour, avec `CAL_IUT_PROD_URL` et `CAL_IUT_PROD_API_KEY` (clé d'un administrateur) dans le fichier `.env` :
+
+1. `cal-iut poste recuperer` : ramène les réglages saisis à l'écran, les fichiers privés des enseignants, la maquette récupérée et le relevé Celcat. À refaire avant chaque calcul : le relevé Celcat doit avoir moins de 6 heures.
+2. `cal-iut poste generer --semestre-group even` : le même calcul que l'écran « Nouveau semestre ».
+3. `cal-iut poste envoyer --appliquer` : dépose le résultat comme brouillon. Sans `--appliquer`, rien n'est envoyé.
+
+Le brouillon se relit et se publie ensuite comme les autres. Il est refusé si le calcul n'est pas parti des mêmes séances que le serveur.
+
+Les fichiers privés des enseignants sont posés sur les versions anonymisées du dépôt et masqués à git. Le dépôt est public : ne jamais les commiter.
+
 ## Salles et effectifs
 
 Dans **Référence**, onglet **Réglages** :
