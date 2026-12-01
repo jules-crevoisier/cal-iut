@@ -56,7 +56,7 @@ describe("SemaineAnnuaire", () => {
         onChoisir={vi.fn()}
       />,
     );
-    expect(lignes()).toEqual(["Amine HaraoubiaAHA——", "Joan LefevreJLE24,5 h", "TPATPA11,5 h"]);
+    expect(lignes()).toEqual(["Amine HaraoubiaAHA——", "Joan LefevreJLE24,5 h", "Thomas PavieTPA11,5 h"]);
     expect(screen.getByText(/3 enseignants · 2 avec cours cette semaine/)).toBeInTheDocument();
   });
 
@@ -75,7 +75,7 @@ describe("SemaineAnnuaire", () => {
     expect(lignes()[0]).toMatch(/^Joan Lefevre/);
     fireEvent.change(screen.getByLabelText("Filtrer les enseignants"), { target: { value: "tpa" } });
     expect(lignes()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "TPA" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thomas Pavie" }));
     expect(onChoisir).toHaveBeenCalledWith("TPA");
   });
 

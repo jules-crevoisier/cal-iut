@@ -61,8 +61,8 @@ const CONFLIT: ConflitOccupationExterne = {
   ressource_type: "enseignant",
   ressource: "AFR",
   message:
-    "Enseignant indisponible — AFR est déjà programmé dans le département TC sur ce créneau (lundi 09/11, 10h00–12h30, Celcat).",
-  ressource_libelle: "AFR",
+    "Enseignant indisponible — Ulysse Vidal est déjà programmé dans le département TC sur ce créneau (lundi 09/11, 10h00–12h30, Celcat).",
+  ressource_libelle: "Ulysse Vidal",
   date: "2026-11-09",
   debut: "10:00",
   fin: "12:30",
@@ -152,7 +152,7 @@ describe("occupations hors MMI", () => {
     }).toEqual({
       nature: "occupation-externe",
       cle: "oe|td-afr|enseignant|AFR",
-      titre: "AFR",
+      titre: "Ulysse Vidal",
       detail: "Séance MMI : WR101 — Culture numérique · Dans Celcat : département TC, Marketing digital, 10h00–12h30",
       semaine: 9,
       jour: 0,

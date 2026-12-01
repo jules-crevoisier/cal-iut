@@ -28,7 +28,7 @@ const REPONSE = {
 };
 const PAYLOAD = {
   rooms: [],
-  teacherLabels: { KBR: "Kyllian Bresson", KNG: "KNG", TPA: "TPA" },
+  teacherLabels: { KBR: "Kyllian Bresson", KNG: "Fabien Gillet", TPA: "Alice Berger" },
 } as unknown as AppPayload;
 
 function stubFetch() {
@@ -88,7 +88,7 @@ describe("Semaine type des enseignants", () => {
   it("grise les créneaux hors de la liste déclarée et propose de revenir à l’origine", async () => {
     const appels = stubFetch();
     await afficher("KNG");
-    expect(screen.getByText(/Semaine modifiée ici pour : KNG \(KNG\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Semaine modifiée ici pour : Fabien Gillet \(KNG\)/)).toBeInTheDocument();
     expect(screen.getByLabelText("Vendredi 17h-18h30 indisponible")).toBeDisabled();
     expect(screen.getByLabelText("Mercredi 8h-9h30 indisponible")).toBeChecked();
     expect(screen.getByLabelText("Motif de la semaine type")).toHaveValue("Réunion");

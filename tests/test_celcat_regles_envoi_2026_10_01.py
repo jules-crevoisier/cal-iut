@@ -1,11 +1,11 @@
 """Règles d'envoi Celcat — WR100BU (visite de la BU) et séances PTUT.
 
 Demande de Kyllian Bresson (01/10/2026), « Remontée des interventions de
-VMA dans Celcat » : WR100BU est un code INVENTÉ, absent de
+Hugo Imbert dans Celcat » : WR100BU est un code INVENTÉ, absent de
 Celcat. Ses séances étaient « sans code (voulu) », donc jamais envoyées.
 Elles doivent désormais partir avec :
 
-    Enseignant  VMA (3696)      Type d'évènement  [TD bénévole] (TD 0 %, Jules 12/10/2026 ; TD0 au départ)
+    Enseignant  Hugo Imbert (3696)      Type d'évènement  [TD bénévole] (TD 0 %, Jules 12/10/2026 ; TD0 au départ)
     Salle       celle de la séance          Classe           le groupe de la séance
     Remarque    WR100BU                     Département      T_MMI T29
 

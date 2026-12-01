@@ -1,4 +1,4 @@
-"""WS103 (BUT1, resp. GLE) et WS102 (BUT1, resp. AFR) — ALO (ALO).
+"""WS103 (BUT1, resp. GLE) et WS102 (BUT1, resp. AFR) — William Yvon (ALO).
 
 Retour utilisateur du 31/08/2026 (relais Kyllian Bresson, message 13h20) : 7
 séances WRA505C-S5-TD à déplacer. Le seul créneau libre trouvé sur 4 des

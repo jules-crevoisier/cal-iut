@@ -1,6 +1,6 @@
 """Une séance CRÉÉE doit rester modifiable — semaine en cours comprise.
 
-Signalement du 22/09/2026, après la création des séances de MNI sur la
+Signalement du 22/09/2026, après la création des séances de Quentin Rivet sur la
 semaine en cours : « je ne peux pas encore modifier la séance une fois
 créée ».
 

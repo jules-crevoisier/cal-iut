@@ -25,7 +25,7 @@ describe("nomCourt", () => {
 
 describe("nomComplet", () => {
   it("should normalise the case without abbreviating", () => {
-    expect(nomComplet("THOMAS PAVIE")).toBe("TPA");
+    expect(nomComplet("THOMAS PAVIE")).toBe("Thomas Pavie");
     expect(nomComplet("Anne-Laure  Perrone")).toBe("Anne-Laure Perrone");
   });
 });

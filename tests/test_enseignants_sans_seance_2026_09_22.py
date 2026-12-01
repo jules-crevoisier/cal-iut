@@ -3,7 +3,7 @@
 Demande du 22/09/2026 : « Pour l'instant le plus urgent est de me créer Marc
 Nino qui intervient jeudi & vendredi. »
 
-MNI (MNI) était déjà déclaré — feuille officielle des contraintes, code
+Quentin Rivet (MNI) était déjà déclaré — feuille officielle des contraintes, code
 Celcat 37429 — mais « Nouvelle séance » ne proposait que les enseignants
 présents dans les séances DÉJÀ PLACÉES (`teacherLabels`). Impossible, donc,
 de lui créer sa première séance.
@@ -66,12 +66,12 @@ def test_la_feuille_officielle_a_le_dernier_mot(tmp_path) -> None:
     config.mkdir(parents=True)
     (tmp_path / "contraintes").mkdir()
     (tmp_path / "contraintes" / "05_enseignants_contraintes.json").write_text(
-        '[{"trigramme": "MNI", "nom_complet": "MNI"}]', encoding="utf-8"
+        '[{"trigramme": "MNI", "nom_complet": "Quentin Rivet"}]', encoding="utf-8"
     )
     (config / "enseignants_supplementaires.yaml").write_text(
         'MNI:\n  nom: "Autre nom"\nAPH:\n  nom: "Alexia Petit-Halajko"\n', encoding="utf-8"
     )
-    assert enseignants_declares(config) == {"MNI": "MNI", "APH": "Alexia Petit-Halajko"}
+    assert enseignants_declares(config) == {"MNI": "Quentin Rivet", "APH": "Alexia Petit-Halajko"}
 
 
 def test_sources_absentes_ou_illisibles_ne_font_rien_tomber(tmp_path) -> None:

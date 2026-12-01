@@ -9,7 +9,7 @@ import { catalogRoom, emptyPayload } from "../test/payloadFixture";
 import { GlobalSearch } from "./GlobalSearch";
 
 const payload = emptyPayload({
-  teacherLabels: { KBR: "Kyllian Bresson", MRI: "MRI" },
+  teacherLabels: { KBR: "Kyllian Bresson", MRI: "Camille David" },
   rooms: [catalogRoom("H201", { label: "H.201" })],
 });
 
@@ -23,9 +23,9 @@ describe("GlobalSearch", () => {
 
   it("groups results under a heading per type and highlights the match", () => {
     const { champ } = ouvrir();
-    fireEvent.change(champ, { target: { value: "riguet" } });
+    fireEvent.change(champ, { target: { value: "David" } });
     expect(screen.getByText("Enseignants")).toBeInTheDocument();
-    expect(screen.getByText("Riguet").tagName).toBe("MARK");
+    expect(screen.getByText("David").tagName).toBe("MARK");
   });
 
   it("moves with the arrows (wrapping around) and opens the chosen result with Enter", () => {
@@ -53,7 +53,7 @@ describe("GlobalSearch", () => {
 
   it("shows an icon per result type, and the screen's own navigation icon", () => {
     const { champ } = ouvrir();
-    fireEvent.change(champ, { target: { value: "riguet" } });
+    fireEvent.change(champ, { target: { value: "David" } });
     expect(screen.getAllByRole("option")[0].querySelector(".hit-icone svg")).toHaveClass("lucide-graduation-cap");
     fireEvent.change(champ, { target: { value: "H.201" } });
     expect(screen.getAllByRole("option")[0].querySelector(".hit-icone svg")).toHaveClass("lucide-door-open");

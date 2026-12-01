@@ -28,7 +28,7 @@ const REPONSE = { creneaux: CRENEAUX, salles_reservees: [PASSEE, LIVREE], indisp
 
 const PAYLOAD = {
   rooms: [{ id: "h018", label: "Amphi H.018" }],
-  teacherLabels: { FLI: "FLI" },
+  teacherLabels: { FLI: "Olivier Perrin" },
 } as unknown as AppPayload;
 
 function stubFetch() {

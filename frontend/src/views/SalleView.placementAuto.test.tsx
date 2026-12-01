@@ -2,7 +2,7 @@
  * Fiche salle — case « Proposée au placement automatique » (admin) et
  * marqueur « hors auto » — retour utilisateur 22/09/2026 : « supprimer la
  * BU du placement automatique des salles car elle est utilisée pour un seul
- * module, celui de VMA ».
+ * module, celui de Hugo Imbert ».
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";

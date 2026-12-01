@@ -1,6 +1,6 @@
 """Un TD affiché en [CM] dans Celcat doit être VU par l'audit.
 
-Signalement de DAN, 07/09/2026 : « ce qui est dans Celcat est
+Signalement de Bruno Chevalier, 07/09/2026 : « ce qui est dans Celcat est
 faux ! Les TD sont aléatoirement indiqués en TD ou en CM dans le type de
 cours (premier onglet), ça casse la synchro et ça posera souci sur OMEGA ».
 

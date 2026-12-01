@@ -6,7 +6,7 @@ Deux d'entre elles ont exigé un mécanisme qui n'existait pas :
    mécanismes existants étaient soit récurrents (« tous les jeudis à 8h »), soit
    à la journée entière. Aucun ne savait dire « ce jeudi-là, de 9h30 à 12h30 ».
    Cas fondateur : la pré-rentrée BUT2 FC alternants du 3 septembre, où Florent
-   Libbrecht et AFR doivent être présents — sans perdre leur
+   Libbrecht et Ulysse Vidal doivent être présents — sans perdre leur
    après-midi pour autant.
 
 2. **Salle réservée par un tiers.** Le solveur ne modélise pas les salles : une
@@ -14,7 +14,7 @@ Deux d'entre elles ont exigé un mécanisme qui n'existait pas :
    l'attribution.
 
 Un piège commun aux deux, qu'un seul de ces tests suffit à rappeler : bloquer le
-PARCOURS ne protège pas les ENSEIGNANTS. FLI intervient aussi en
+PARCOURS ne protège pas les ENSEIGNANTS. Olivier Perrin intervient aussi en
 BUT1 ; interdire les cours de BUT2-CREACOM-FC le laisserait programmable devant
 la promotion BUT1 à la même heure.
 """

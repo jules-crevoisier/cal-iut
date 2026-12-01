@@ -1,6 +1,6 @@
 """Flux .ics : fuseau horaire et détection des mises à jour.
 
-Retour de DAN, 29/08/2026 : « tu as un offset de 2 heures dans
+Retour de Bruno Chevalier, 29/08/2026 : « tu as un offset de 2 heures dans
 ton export ical en URL. Pense à générer une clé unique pour chaque événement,
 et qui change à chaque modif, sinon Google Calendar ne voit pas toujours la
 mise à jour. En fait c'est ton UTC qui n'est pas configuré. »
@@ -41,7 +41,7 @@ def _item(date="2026-09-16", debut="08:00", fin="09:30", sid="WR104-S1-CM-2", ma
 
 
 def _construire(items) -> str:
-    return build_ics(items, "MMA", "prof-MMA", {"but1-promo": "Promo BUT1"}, {"MMA": "MMA"})
+    return build_ics(items, "Elodie Fabre", "prof-MMA", {"but1-promo": "Promo BUT1"}, {"MMA": "Elodie Fabre"})
 
 
 # --------------------------------------------------------------------------
@@ -146,4 +146,4 @@ def test_le_contenu_metier_est_conserve() -> None:
     ics = _construire([_item()])
     assert "SUMMARY:WR104 — Promo BUT1" in ics
     assert "LOCATION:H.018" in ics
-    assert "MMA" in ics
+    assert "Elodie Fabre" in ics

@@ -6,7 +6,7 @@ en fixture de test, et ajoute un test qui le rejoue avec PageSimulee ».
 
 `tests/fixtures/celcat_occupations_releve.json` vient du relevé du
 02/10/2026 sur `URCA_2026` (lecture seule) : H.018, les deux amphis partagés
-et AFR, 22 évènements, deux ou trois par cas. Le personnel des
+et Ulysse Vidal, 22 évènements, deux ou trois par cas. Le personnel des
 autres départements y est remplacé (« ENSEIGNANT 01 »…), les auteurs des
 saisies retirés. Les autres tests d'occupations reposent sur des évènements
 inventés ; celui-ci fige la FORME réelle des réponses de Celcat.

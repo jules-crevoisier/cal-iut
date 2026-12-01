@@ -1,7 +1,7 @@
 /**
  * Case « Proposée au placement automatique » — retour utilisateur
  * 22/09/2026 : « supprimer la BU du placement automatique des salles car
- * elle est utilisée pour un seul module, celui de VMA ».
+ * elle est utilisée pour un seul module, celui de Hugo Imbert ».
  * Cochée par défaut ; décochée, `creerSalle` doit recevoir
  * `placement_auto: false`.
  */

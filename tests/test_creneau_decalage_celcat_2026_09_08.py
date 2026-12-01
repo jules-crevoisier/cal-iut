@@ -1,6 +1,6 @@
 """Celcat et cal-iut ne disent PAS la même heure pour le même cours.
 
-Constaté le 08/09/2026 en corrigeant le CM de RHU : Celcat stocke
+Constaté le 08/09/2026 en corrigeant le CM de Ines Joly : Celcat stocke
 `1899-12-31T13:50:39.000Z` pour notre créneau de 14h00. Le décalage est de
 9 minutes 21 secondes, exactement — c'est le fuseau HISTORIQUE de Paris,
 celui d'avant l'adoption de GMT en 1911 (`UTC+00:09:21`). Celcat pose ses

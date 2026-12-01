@@ -45,7 +45,7 @@ TELEPHONE_E164 = "+33612345678"
 
 @pytest.fixture
 def noms(etat):  # noqa: F811
-    """La vraie feuille des contraintes (MRI = MRI, Kyllian Bresson
+    """La vraie feuille des contraintes (Camille Dumas = MRI, Kyllian Bresson
     = KBR) à côté de la config de test."""
     racine = Path(etat.config_dir).parent.parent
     (racine / "contraintes").mkdir(exist_ok=True)
@@ -68,16 +68,16 @@ def _ligne(client: TestClient, code: str) -> dict:
 @pytest.mark.parametrize(
     ("complet", "attendu"),
     [
-        ("Thomas CASTELLENGO", ("Thomas", "CASTELLENGO")),
+        ("Zoe Albert", ("Thomas", "CASTELLENGO")),
         ("KYLLIAN BRESSON", ("Kyllian", "BRESSON")),
         ("Anne-Laure  Perrone", ("Anne-Laure", "PERRONE")),
         ("Anne-Laure  Perrone ", ("Anne-Laure", "PERRONE")),
         ("ANNE-LAURE PERRONE", ("Anne-Laure", "PERRONE")),
-        ("Barthélémy TOMASINA", ("Barthélémy", "TOMASINA")),
+        ("Gaelle Hamel", ("Barthélémy", "TOMASINA")),
         ("Alexia Petit-Halajko", ("Alexia", "PETIT-HALAJKO")),
         ("Jean-Marc DE LA TOUR", ("Jean-Marc", "DE LA TOUR")),
         ("Marie de la Tour", ("Marie", "DE LA TOUR")),
-        ("KNG", ("Kévin", "NGO")),
+        ("Fabien Gillet", ("Kévin", "NGO")),
         ("ÉLODIE ÉCHARD", ("Élodie", "ÉCHARD")),
         ("Nino", ("", "NINO")),
         ("", ("", "")),
@@ -113,7 +113,7 @@ def test_maquette_et_feuille_donnent_le_meme_prenom_nom() -> None:
     """« KYLLIAN BRESSON » (maquette) et « Kyllian Bresson » (feuille) : la
     même personne, les mêmes colonnes."""
     assert ident.separer_nom("KYLLIAN BRESSON") == ident.separer_nom("Kyllian Bresson")
-    assert ident.separer_nom("Thomas CASTELLENGO") == ident.separer_nom("TCA")
+    assert ident.separer_nom("Zoe Albert") == ident.separer_nom("Zoe Albert")
 
 
 # ---------------------------------------------------------------------------
@@ -230,9 +230,9 @@ def test_ressaisir_la_valeur_du_fichier_ne_cree_pas_de_surcharge(edit, noms) -> 
 
 def test_le_nom_complet_ressaisi_passe_devant_prenom_et_nom(edit, noms) -> None:  # noqa: F811
     assert edit.put("/reference/enseignants/MRI", json={"prenom": "Mary"}).status_code == 200
-    assert edit.put("/reference/enseignants/MRI", json={"nom": "MRI-Lambert"}).status_code == 200
+    assert edit.put("/reference/enseignants/MRI", json={"nom": "Camille Dumas-Lambert"}).status_code == 200
     etat_app = edit.get("/app-state").json()
-    assert etat_app["teacherLabels"]["MRI"] == "MRI-Lambert"
+    assert etat_app["teacherLabels"]["MRI"] == "Camille Dumas-Lambert"
     assert etat_app["teacherIdentites"]["MRI"]["prenom"] == "Marine"
     assert etat_app["teacherIdentites"]["MRI"]["nom"] == "RIGUET-LAMBERT"
 
