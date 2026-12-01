@@ -13,6 +13,7 @@ résultat gardé).
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,7 @@ import traceback
 from collections import Counter
 from pathlib import Path
 
-from cal_iut.generation import taches, verification
+from cal_iut.generation import autre_semestre, taches, verification
 
 RACINE = taches.RACINE
 PREMIERE_GRAINE = 2027
@@ -91,6 +92,19 @@ class Ouvrier:
     # ── Déroulé ───────────────────────────────────────────────────────
 
     def executer(self) -> int:
+        # Ce calcul, et `cal-iut solve` qu'il lance, tiennent compte de ce que
+        # l'autre groupe de semestres occupe encore (generation/autre_semestre.py).
+        avant = os.environ.get(autre_semestre.VARIABLE)
+        os.environ[autre_semestre.VARIABLE] = self.groupe
+        try:
+            return self._executer()
+        finally:
+            if avant is None:
+                os.environ.pop(autre_semestre.VARIABLE, None)
+            else:
+                os.environ[autre_semestre.VARIABLE] = avant
+
+    def _executer(self) -> int:
         (self.dossier / "battement").touch()
         threading.Thread(target=self._battre, daemon=True).start()
         self.etat["statut"] = "en_cours"
@@ -99,6 +113,14 @@ class Ouvrier:
         self.enregistrer()
         try:
             self.verifier_annulation()
+            bloc = autre_semestre.pour_le_calcul()
+            if bloc:
+                print(
+                    f"Autre semestre en service ({autre_semestre.LIBELLES.get(bloc.get('source'), '?')}) : "
+                    f"{bloc.get('seances', 0)} séance(s) encore placée(s) pendant ce semestre, "
+                    "leurs enseignants, salles et promotions sont tenus pour pris.",
+                    flush=True,
+                )
             self.preparer()
             self.verifier()
             self.calculer()

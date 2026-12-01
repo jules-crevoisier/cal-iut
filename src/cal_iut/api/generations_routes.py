@@ -134,6 +134,9 @@ def lancer_generation(body: GenerationRequest, request: Request) -> dict:
         raise HTTPException(409, "Une génération est déjà en cours. Attendez sa fin ou annulez-la.") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    from cal_iut.generation import autre_semestre
+
+    autre_semestre.relever_sans_bloquer()
     taches.lancer(etat["id"])
     return _detail(etat)
 
@@ -1439,8 +1442,9 @@ def dossier_de_generation() -> Response:
     (`cal-iut poste recuperer`, cf. `generation/poste.py`) : réglages saisis
     à l'écran, fichiers privés des enseignants, maquette récupérée, relevé
     Celcat. Données personnelles : administrateurs seulement, jamais en cache."""
-    from cal_iut.generation import poste
+    from cal_iut.generation import autre_semestre, poste
 
+    autre_semestre.relever_sans_bloquer()
     return Response(
         poste.exporter(),
         media_type="application/zip",
