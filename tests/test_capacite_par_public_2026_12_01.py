@@ -112,3 +112,27 @@ def test_un_enseignant_sans_regle_garde_toute_la_semaine():
     # 30 créneaux ouverts, 27 pour une séance FI (jeudi après-midi fermé).
     assert len(capacite.ouverts("VAC", 1)) == 30
     assert capacite.reste("VAC", 1, capacite.fermeture(seance, 1)) == 27
+
+
+def test_une_indisponibilite_datee_retire_ses_creneaux_a_l_enseignant():
+    """Indisponible les cinq jours de la semaine 2, créneau par créneau
+    (saisie à l'écran) : aucune séance cette semaine-là."""
+    from datetime import timedelta
+
+    from cal_iut.models.entities import TeacherDateSlotRule
+
+    lundi = CAL.week_day_to_date(1 + 2, 0)
+    regles = [
+        TeacherDateSlotRule(date=(lundi + timedelta(days=j)).isoformat(), slots=list(range(6)))
+        for j in range(5)
+    ]
+    absent = TeacherAvailability(teacher_code="VAC", forbidden_date_slots=regles)
+    resultat = assign_weeks(
+        _td(8), GROUPES, 5, calendar=CAL, week_offset=1, teacher_availability=[absent],
+        time_limit_seconds=20, num_workers=4,
+    )
+    assert resultat.status in ("OPTIMAL", "FEASIBLE")
+    assert 2 not in resultat.week_by_session.values()
+    capacite = _CapaciteEnseignants([absent], 5, CAL, 1)
+    assert capacite.ouverts("VAC", 2) == frozenset()
+    assert not capacite.accepte(_td(1)[0], 2, [])

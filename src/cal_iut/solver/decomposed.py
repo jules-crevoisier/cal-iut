@@ -334,6 +334,14 @@ def _teacher_open_slots_by_week(
         forbidden_dates = set((avail.metadata or {}).get("forbidden_dates") or [])
         allowed_slots = {tuple(pair) for pair in (avail.allowed_slots or [])}
         allowed_dates = set(avail.allowed_dates or [])
+        # Indisponibilités à une date ET un horaire (`forbidden_date_slots`,
+        # saisies à l'écran) : ignorées ici jusqu'au 01/12/2026. Un enseignant
+        # indisponible les cinq jours d'une semaine par ce moyen gardait ses
+        # 30 créneaux aux yeux de l'étage 2, qui lui donnait une séance :
+        # semaine prouvée impossible à l'étage 3.
+        creneaux_dates: dict[str, set[int]] = defaultdict(set)
+        for regle in avail.forbidden_date_slots or []:
+            creneaux_dates[regle.date].update(regle.slots)
 
         for w in range(weeks):
             open_slots = set(allowed_slots) if allowed_slots else set(all_slots)
@@ -352,6 +360,8 @@ def _teacher_open_slots_by_week(
                         )
                     if closed:
                         open_slots -= {(day, s) for s in range(SLOTS_PER_DAY)}
+                    elif d is not None and creneaux_dates:
+                        open_slots -= {(day, s) for s in creneaux_dates.get(d.isoformat(), ())}
             elif allowed_dates:
                 # Sans calendrier on ne peut pas dater les semaines : une liste
                 # blanche de DATES est alors inexploitable ici. On ne devine
@@ -1253,8 +1263,18 @@ def assign_weeks(
             phys = availability_by_week.get((teacher_code, w))
             if phys is None:
                 phys = _default_teacher_slots(w, thursday_pm=True)
-            plafond_general = min(
-                teacher_weekly_cap_slots, max(1, phys - _marge_enseignant(phys, physical_margin))
+            # Aucun créneau cette semaine = aucune séance. Le « au moins 1 »
+            # ne vaut que pour un enseignant présent : appliqué à un enseignant
+            # absent toute la semaine (indisponibilité datée sur les cinq
+            # jours, cas réel du 01/12/2026), il lui laissait une séance et
+            # l'étage 3 prouvait la semaine entière impossible.
+            plafond_general = (
+                0
+                if phys == 0
+                else min(
+                    teacher_weekly_cap_slots,
+                    max(1, phys - _marge_enseignant(phys, physical_margin)),
+                )
             )
             model.add(sum(terms) <= plafond_general)
 
@@ -1288,9 +1308,13 @@ def assign_weeks(
                 if phys_fi < phys:
                     model.add(
                         sum(fi_terms)
-                        <= min(
-                            teacher_weekly_cap_slots,
-                            max(1, phys_fi - _marge_enseignant(phys_fi, physical_margin)),
+                        <= (
+                            0
+                            if phys_fi == 0
+                            else min(
+                                teacher_weekly_cap_slots,
+                                max(1, phys_fi - _marge_enseignant(phys_fi, physical_margin)),
+                            )
                         )
                     )
 
