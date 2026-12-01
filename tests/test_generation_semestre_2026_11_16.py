@@ -504,3 +504,43 @@ def test_la_finition_complete_le_brouillon_sans_rien_ecrire_dans_l_etat_en_servi
     assert {p["session_id"] for p in placements} <= set(resultat["seances"])
     # Le solveur ne connaît pas les salles : la finition les attribue.
     assert rapport["sans_salle"] < len(placements)
+
+
+def test_l_annulation_arrete_aussi_le_solveur_sous_windows(monkeypatch):
+    """Run du 01/12/2026 sur un poste Windows : `os.killpg` n'y existe pas,
+    l'annulation laissait le solveur tourner seul."""
+    import os
+
+    commandes: list[list[str]] = []
+    monkeypatch.delattr(os, "killpg", raising=False)
+    monkeypatch.setattr(
+        taches.subprocess, "run", lambda commande, **_: commandes.append(commande)
+    )
+    taches.arreter_groupe(4321)
+    assert commandes == [["taskkill", "/PID", "4321", "/T", "/F"]]
+
+
+def test_chaque_tentative_garde_son_journal_du_solveur(base_en_service, monkeypatch):
+    """`solveur.log` était réécrit à chaque tentative : impossible de dire
+    après coup pourquoi la première avait échoué."""
+
+    class _Processus:
+        returncode = 0
+        pid = 1
+
+        def __init__(self, commande, stdout=None, **_):
+            graine = commande[commande.index("--random-seed") + 1]
+            stdout.write(f"graine {graine}\nSolver status: FEASIBLE\n".encode())
+            stdout.flush()
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(module_ouvrier.subprocess, "Popen", _Processus)
+    etat = taches.creer({"semestre_group": "even", "tentatives": 2}, "admin")
+    dossier = taches.GENERATIONS_DIR / etat["id"]
+    ouvrier = module_ouvrier.Ouvrier(dossier)
+    assert ouvrier._lancer_solveur(2027, dossier / "a.json") == "FEASIBLE"
+    assert ouvrier._lancer_solveur(2028, dossier / "b.json") == "FEASIBLE"
+    assert "graine 2027" in (dossier / "solveur-2027.log").read_text(encoding="utf-8")
+    assert "graine 2028" in (dossier / "solveur-2028.log").read_text(encoding="utf-8")

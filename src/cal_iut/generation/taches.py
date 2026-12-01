@@ -355,6 +355,17 @@ def _clore_etapes(etat: dict, statut: str) -> None:
 def arreter_groupe(pid: int) -> None:
     """Arrête un processus et ses enfants (l'ouvrier lance `cal-iut solve`
     dans son propre groupe)."""
+    if not hasattr(os, "killpg"):
+        # Windows n'a pas de groupes de processus : sans cela l'annulation
+        # laissait le solveur tourner seul (constaté le 01/12/2026).
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                capture_output=True, check=False, timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return
     try:
         os.killpg(pid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError, OSError):
