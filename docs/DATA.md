@@ -1436,8 +1436,11 @@ BUT3-CREACOM-FC a alors 38 jours libres, soit 228 créneaux. Les parcours FI ne 
 - Une semaine s'arrête avant sa limite de temps quand son horaire ne s'améliore plus (au moins 6 s sans progrès,
   et au moins autant que le temps mis à trouver le dernier progrès). Avant le 01/12/2026, chaque semaine attendait
   la limite : 35 minutes d'attente sur un calcul de 54.
-- Une semaine prouvée impossible n'est jamais recalculée tant que son contenu ne change pas, et un tour de
-  corrections (coupes) qui ne gagne rien arrête les suivants.
+- Une semaine prouvée impossible n'est jamais recalculée tant que son contenu ne change pas. Le calcul isole
+  alors les quelques séances qui se gênent (souvent 2 à 4 sur 180), interdit de les remettre ensemble cette
+  semaine-là et refait la répartition **en partant de la précédente** : seules quelques séances changent de
+  semaine, seules les semaines touchées sont recalculées. Jusqu'à 6 tours ; deux tours de suite sans gain arrêtent
+  les suivants.
 - Mesure du 01/12/2026, semestre pair, 4 processeurs, mêmes données et même graine : 43 min avant, 8 min 18 après,
   1 497 séances placées sur 1 497 dans les deux cas, préférences équivalentes (81 trous contre 100, 24 créneaux
   de salle unique surchargés contre 22).
@@ -1448,6 +1451,19 @@ BUT3-CREACOM-FC a alors 38 jours libres, soit 228 créneaux. Les parcours FI ne 
   vendredi après-midi, groupe en SAE ce vendredi-là) rendait toute la semaine impossible : 724 séances placées
   sur 1 498 sur les données réelles du pair. Si ces créneaux ne suffisent pas, le calcul s'arrête tout de suite
   avec `WEEK_ASSIGNMENT_INFEASIBLE` : c'est un conflit de données (dates de SAE, disponibilités) à corriger.
+- La même étape connaît aussi, depuis le 01/12/2026 :
+  - les indisponibilités « une semaine sur deux » d'un enseignant ;
+  - l'ordre des séances d'un module : deux séances à faire dans l'ordre ne partagent pas une semaine où les
+    créneaux ne permettent pas de les ordonner (enseignante présente le seul vendredi après-midi, suivie d'une
+    séance d'un collègue absent à ce moment-là) ;
+  - le **rythme d'un module** : elle vise au plus 4 séances d'un même module par semaine pour un étudiant
+    (préférence forte, pas un interdit : certains modules sont comprimés par leurs dates). Avant, un étudiant
+    pouvait recevoir 10 des 14 séances d'un module la même semaine ;
+  - les séances d'un enseignant pour un parcours et les séances de promo de ce parcours, qui s'excluent toutes
+    deux à deux : leur nombre ne dépasse pas les créneaux ouverts au parcours (première semaine du semestre :
+    14 CM de promo et 14 séances d'un même enseignant pour 27 créneaux).
+- Mesure du 01/12/2026 sur les données réelles du pair (1 498 séances à placer, 4 processeurs) : 1 498 placées,
+  aucune semaine impossible, 10 min 44. La durée varie d'un calcul à l'autre (voir plus bas).
 - Les résultats sont appliqués dans l'ordre des semaines : le parallélisme lui-même ne change pas le résultat.
 - **Mais le résultat n'est pas reproductible** : avec une limite de temps et plusieurs workers, CP-SAT varie
   d'un run à l'autre, malgré une graine fixe (`random_seed=2027`). Deux runs identiques peuvent différer.
