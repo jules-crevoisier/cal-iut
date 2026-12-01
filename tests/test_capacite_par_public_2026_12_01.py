@@ -266,3 +266,44 @@ def test_une_indisponibilite_une_semaine_sur_deux_retire_ses_creneaux():
     capacite = _CapaciteEnseignants([regle], 4, CAL, 1)
     comptes = sorted(len(capacite.ouverts("PAR", w)) for w in range(4))
     assert comptes == [24, 24, 30, 30]
+
+
+def _promo_et_un_enseignant(n_enseignant: int) -> list[SessionToPlace]:
+    """14 CM de promo (un par module) et `n_enseignant` séances d'un même
+    enseignant réparties sur les groupes de TP : aucun étudiant n'en a plus
+    de 16, l'enseignant en a moins que de créneaux."""
+    commun = {"course_name": "Test", "semestre": "S1", "parcours": "BUT1", "annee": "BUT1"}
+    cm = [
+        SessionToPlace(
+            id=f"cm{i}", course_code=f"M{i}", session_type=SessionType.CM,
+            group_ids=["but1-promo"], teacher_codes=[f"E{i}"], **commun,
+        )
+        for i in range(14)
+    ]
+    tp = [
+        SessionToPlace(
+            id=f"tp{i}", course_code="MX", session_type=SessionType.TP,
+            group_ids=[f"but1-tp-{'abcdefgh'[i % 8]}"], teacher_codes=["ENS"], **commun,
+        )
+        for i in range(n_enseignant)
+    ]
+    return cm + tp
+
+
+def test_un_enseignant_et_les_cm_de_promo_ne_depassent_pas_les_creneaux_du_parcours():
+    """Cas réel du 01/12/2026, première semaine du semestre : 14 CM de promo
+    et 14 séances d'un même enseignant s'excluent deux à deux, il en faudrait
+    28 créneaux et le parcours n'en a que 27 (jeudi après-midi fermé)."""
+    def repartir(n: int):
+        return assign_weeks(
+            _promo_et_un_enseignant(n), GROUPES, 3, calendar=CAL, week_offset=1,
+            time_limit_seconds=20, num_workers=4, module_pace_cap=0,
+        )
+
+    def pire_semaine(resultat) -> int:
+        return max(list(resultat.week_by_session.values()).count(w) for w in range(3))
+
+    # 30 séances, deux semaines ouvertes (la première est la semaine d'intégration) : pas plus de 27 dans l'une.
+    resultat = repartir(16)
+    assert resultat.status in ("OPTIMAL", "FEASIBLE")
+    assert pire_semaine(resultat) <= 27

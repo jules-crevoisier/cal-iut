@@ -709,6 +709,11 @@ class _CapaciteEnseignants:
         return True
 
 
+# Séances d'un même module par semaine pour un même étudiant (cf.
+# `assign_weeks::module_pace_cap`).
+RYTHME_MODULE_PAR_SEMAINE = 4
+
+
 @dataclass
 class WeekAssignmentResult:
     status: str
@@ -890,6 +895,20 @@ def assign_weeks(
     # et changeait une vingtaine de semaines, toutes à recalculer à l'étage 3.
     depart: dict[str, int] | None = None,
     poids_stabilite: int = 0,
+    # Rythme d'un module : viser au plus tant de séances d'un même module par
+    # semaine pour un même étudiant. 0 = pas de rythme visé. Mesuré le 01/12/2026
+    # sur les données réelles : sans plafond, la répartition donnait à un
+    # étudiant 10 des 14 séances d'un module la même semaine (17 sur 32 pour
+    # un autre), et ces semaines-là étaient impossibles ou très longues à
+    # résoudre : huit séances d'un module à faire dans l'ordre, plus les CM de
+    # promo des autres modules, ne s'entrelacent plus. Un module trop court
+    # pour ce rythme (semestre raccourci, alternance) garde un plafond à sa
+    # mesure : séances / semaines ouvertes, plus une.
+    module_pace_cap: int = RYTHME_MODULE_PAR_SEMAINE,
+    # Coût de chaque séance au-delà de ce rythme. Une préférence forte et non
+    # un interdit : mesuré le 01/12/2026, un plafond strict à 4 rend la
+    # répartition réelle impossible (modules comprimés par leurs dates).
+    module_pace_weight: int = 150,
 ) -> WeekAssignmentResult:
     """Étage 2 : une semaine par séance (domaine ~n_weeks, pas ~n_weeks*30)."""
     model = cp_model.CpModel()
@@ -1265,6 +1284,7 @@ def assign_weeks(
             for key in presence.parcours_keys:
                 presence_days_by_parcours[key] = days_set
 
+    numero_exces = 0
     # -- Plafond horaire hebdomadaire (dur, direct sur week_var) --
     if cohorts:
         group_by_id = {g.id: g for g in groups}
@@ -1302,6 +1322,9 @@ def assign_weeks(
                 presence_days_by_parcours.get(parcours_sample),
                 is_fc,
                 _evenements_du_parcours(planning_event_blocked, parcours_sample),
+            )
+            par_module: dict[tuple[str, str], dict[int, list[cp_model.IntVar]]] = defaultdict(
+                lambda: defaultdict(list)
             )
             for w in range(weeks):
                 # Le plafond nominal (22 FI / 23 FC) ne suffit pas seul : une
@@ -1343,6 +1366,8 @@ def assign_weeks(
                     model.add(week_var[s.id] != w).only_enforce_if(ind.Not())
                     duration = max(1, s.duration_slots)
                     terms.append(ind * duration if duration != 1 else ind)
+                    if module_pace_cap > 0 and not s.is_unplaced_sae:
+                        par_module[(s.course_code, s.semestre)][w].append(ind)
                 if terms:
                     model.add(sum(terms) <= cap_w)
                     # Plafond DUR ci-dessus, INCONFORT mou ci-dessous.
@@ -1374,6 +1399,69 @@ def assign_weeks(
                         trop = model.new_int_var(0, cap_w, f"confort_{safe_key}_w{w}")
                         model.add_max_equality(trop, [0, sum(terms) - confort])
                         objective_terms.append(trop * comfort_weight)
+
+            # Rythme d'un module pour cette cohorte (cf. `module_pace_cap`).
+            if module_pace_cap > 0:
+                ouvertes = [
+                    w for w in range(weeks)
+                    if physical[w] - physical_margin >= 1
+                    and (is_fc or fi_max_week is None or w <= fi_max_week)
+                    and (not is_fc or not fc_min_week or w >= fc_min_week.get(parcours_sample, 0))
+                ]
+                for par_semaine in par_module.values():
+                    total = max(len(inds) for inds in par_semaine.values())  # séances du module
+                    au_plus_juste = -(-total // max(1, len(ouvertes))) + 1
+                    plafond = max(module_pace_cap, au_plus_juste)
+                    for w, inds in par_semaine.items():
+                        if len(inds) <= plafond:
+                            continue
+                        numero_exces += 1
+                        exces = model.new_int_var(0, len(inds) - plafond, f"rythme_{numero_exces}")
+                        model.add_max_equality(exces, [0, sum(inds) - plafond])
+                        objective_terms.append(exces * module_pace_weight)
+
+    # -- Un enseignant et les séances de promo de son parcours (dur) --
+    # Les séances qu'un enseignant donne aux groupes d'un parcours et les
+    # séances de PROMO de ce parcours s'excluent toutes deux à deux : la promo
+    # réunit tous les groupes, l'enseignant n'est qu'à un endroit. Leur nombre
+    # ne peut donc pas dépasser les créneaux ouverts au parcours cette
+    # semaine-là. Aucun plafond ne le voyait : chaque étudiant restait sous
+    # son plafond, l'enseignant aussi. Cas réel du 01/12/2026, première
+    # semaine du semestre : 14 CM de promo (un par module) et 14 séances d'un
+    # même enseignant pour 27 créneaux, semaine ni résolue ni prouvée
+    # impossible en six minutes de calcul.
+    if cohorts:
+        promo_par_parcours = {g.parcours: g.id for g in groups if g.kind == "promo"}
+        for parcours, promo_id in sorted(promo_par_parcours.items()):
+            de_promo = [s for s in sessions if promo_id in s.group_ids and not s.is_unplaced_sae]
+            if not de_promo:
+                continue
+            ids_promo = {s.id for s in de_promo}
+            ouverts_parcours = _physical_slots_by_week(
+                parcours, weeks, calendar, week_offset,
+                set(blocked_by_parcours.get(parcours, set())),
+                presence_days_by_parcours.get(parcours),
+                "FC" in parcours,
+                _evenements_du_parcours(planning_event_blocked, parcours),
+            )
+            par_enseignant: dict[str, list[SessionToPlace]] = defaultdict(list)
+            for s in sessions:
+                if s.parcours == parcours and s.id not in ids_promo and not s.is_unplaced_sae:
+                    for code in s.teacher_codes:
+                        par_enseignant[code].append(s)
+            for code, les_siennes in sorted(par_enseignant.items()):
+                ensemble = les_siennes + [s for s in de_promo if code not in s.teacher_codes]
+                poids_total = sum(max(1, s.duration_slots) for s in ensemble)
+                for w in range(weeks):
+                    if poids_total <= ouverts_parcours[w]:
+                        continue
+                    termes = []
+                    for s in ensemble:
+                        ind = model.new_bool_var(f"clique_{code}_{s.id}_w{w}")
+                        model.add(week_var[s.id] == w).only_enforce_if(ind)
+                        model.add(week_var[s.id] != w).only_enforce_if(ind.Not())
+                        termes.append(ind * max(1, s.duration_slots))
+                    model.add(sum(termes) <= ouverts_parcours[w])
 
     # -- Plafond horaire hebdomadaire PAR ENSEIGNANT (dur) --
     # Un enseignant est aussi une ressource NoOverlap (une seule salle à la
