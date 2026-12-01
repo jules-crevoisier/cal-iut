@@ -340,6 +340,36 @@ def test_la_generation_complete_enregistre_un_brouillon_sans_toucher_au_service(
     assert _placements_en_service(base_en_service) == ["S1-WR101-TD-1"]
 
 
+def test_une_repartition_impossible_arrete_tout_de_suite_avec_la_vraie_cause(base_en_service, monkeypatch):
+    """Run réel du 01/12/2026 : l'étape des semaines était prouvée impossible
+    (une vacataire avec plus de séances que de créneaux), six essais ont
+    répété le même échec, puis la finition a affiché « Aucun planning
+    chargé » à la place de la cause."""
+    from cal_iut.generation import finition
+
+    appels: list[int] = []
+
+    def _impossible(self, graine, sortie):
+        appels.append(graine)
+        sortie.write_text(
+            json.dumps({"status": "WEEK_ASSIGNMENT_INFEASIBLE", "objective_value": None, "gap_penalty": 0,
+                        "placements": [], "seed": graine}),
+            encoding="utf-8",
+        )
+        return "WEEK_ASSIGNMENT_INFEASIBLE"
+
+    monkeypatch.setattr(module_ouvrier.Ouvrier, "_lancer_solveur", _impossible)
+    monkeypatch.setattr(finition, "finir_planning", lambda *a, **k: pytest.fail("rien à finir"))
+    etat = taches.creer({"semestre_group": "even", "tentatives": 6, "arret_si_complet": False}, "admin")
+    assert module_ouvrier.Ouvrier(taches.GENERATIONS_DIR / etat["id"]).executer() != 0
+
+    fin = taches.lire(etat["id"])
+    assert fin["statut"] == "echec"
+    assert "répartition des séances par semaine est impossible" in fin["erreur"]
+    assert appels == [2027]
+    assert _placements_en_service(base_en_service) == ["S1-WR101-TD-1"]
+
+
 def test_une_generation_reprise_ne_refait_pas_les_essais_deja_faits(base_en_service, monkeypatch):
     from cal_iut.generation import finition
 
