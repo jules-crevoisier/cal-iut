@@ -49,6 +49,8 @@ FICHIERS = (
     "session_overrides.json",
     "celcat_occupations_externes.json",
     "celcat_mappings.json",
+    # Ce que l'autre groupe de semestres occupe encore (autre_semestre.py).
+    "occupations_autre_semestre.json",
 )
 DOSSIERS = ("prive", "sources")
 # Repère posé par le conteneur, sans intérêt ailleurs.
