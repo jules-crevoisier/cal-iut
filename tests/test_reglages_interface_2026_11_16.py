@@ -1476,3 +1476,54 @@ def test_les_donnees_se_lisent_encore_avec_une_autre_annee(admin):
     assert resultat.sessions
     assert admin.get("/reglages").status_code == 200
     assert admin.get("/generations/periode/odd").json()["debut"] == "2027-08-30"
+
+
+# ── Préférences du calcul : première semaine, journées des enseignants ──
+
+
+def test_la_premiere_semaine_et_les_journees_a_une_seance_se_reglent_par_semestre(admin, generations_isolees):
+    from cal_iut.solver.journee_enseignant import poids_du_groupe
+    from cal_iut.solver.premiere_semaine import premiere_semaine_fi_du_groupe
+
+    depart = admin.get("/generations/preferences/even").json()
+    assert depart["premiere_semaine_fi"] == depart["origine"]["premiere_semaine_fi"] == 0
+    assert depart["journee_a_une_seance"] == depart["origine"]["journee_a_une_seance"] == 60
+    assert depart["personnalise"] is False and depart["verrouille"] is None
+    # À l'écran on choisit une date : le lundi de chaque semaine proposable.
+    assert depart["lundis"][:3] == ["2027-02-01", "2027-02-08", "2027-02-15"]
+    assert admin.get("/generations/preferences/odd").json()["origine"]["premiere_semaine_fi"] == 1
+
+    reponse = admin.put("/generations/preferences/even", json={"premiere_semaine_fi": 1, "journee_a_une_seance": 0})
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["premiere_semaine_fi"] == 1 and reponse.json()["journee_a_une_seance"] == 0
+    assert reponse.json()["personnalise"] is True
+    assert premiere_semaine_fi_du_groupe("even", CONFIG) == 1 and poids_du_groupe("even", CONFIG) == 0
+    assert premiere_semaine_fi_du_groupe("odd", CONFIG) == 1 and poids_du_groupe("odd", CONFIG) == 60
+
+    # Revenir à la valeur d'origine d'un champ efface son réglage.
+    admin.put("/generations/preferences/even", json={"premiere_semaine_fi": 0, "journee_a_une_seance": 0})
+    assert reglages.premiere_semaine_fi(CONFIG) == {} and reglages.poids_journee_a_une_seance(CONFIG) == {"even": 0}
+
+    for mauvais in ({"premiere_semaine_fi": 9}, {"premiere_semaine_fi": -1}, {"journee_a_une_seance": 301}):
+        corps = {"premiere_semaine_fi": 0, "journee_a_une_seance": 60, **mauvais}
+        assert admin.put("/generations/preferences/even", json=corps).status_code == 422, mauvais
+    assert admin.get("/generations/preferences/tout").status_code == 422
+
+    assert admin.delete("/generations/preferences/even").json()["personnalise"] is False
+    assert poids_du_groupe("even", CONFIG) == 60
+
+
+def test_les_preferences_d_un_semestre_en_service_ne_se_modifient_pas(admin, generations_isolees, monkeypatch):
+    from types import SimpleNamespace
+
+    from cal_iut.api import state
+
+    class _Depot:
+        def runs_en_service(self):
+            return [(SimpleNamespace(id=1, semestre="ODD", parcours="MMI"), 3000)]
+
+    monkeypatch.setattr(state, "get_repo", lambda: _Depot())
+    assert "déjà en service" in admin.get("/generations/preferences/odd").json()["verrouille"]
+    corps = {"premiere_semaine_fi": 2, "journee_a_une_seance": 10}
+    assert admin.put("/generations/preferences/odd", json=corps).status_code == 409
+    assert admin.delete("/generations/preferences/odd").status_code == 409

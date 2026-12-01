@@ -44,6 +44,7 @@ import { PeriodeDesCours } from "./PeriodeDesCours";
 import { CoursHorsMaquette } from "./CoursHorsMaquette";
 import { EnseignantsModules } from "./EnseignantsModules";
 import { PlafondsHebdo } from "./PlafondsHebdo";
+import { PreferencesCalcul } from "./PreferencesCalcul";
 import { ProjetsModules } from "./ProjetsModules";
 import { ReglesModules } from "./ReglesModules";
 import { SeancesAnnulees } from "./SeancesAnnulees";
@@ -794,6 +795,7 @@ export function GenerationView({
               <EnseignantsModules groupe={groupeChoisi.cle} onModifie={() => setVersionSae((v) => v + 1)} />
               <ProjetsModules groupe={groupeChoisi.cle} onModifie={() => setVersionSae((v) => v + 1)} />
               <PlafondsHebdo groupe={groupeChoisi.cle} onModifie={() => setVersionSae((v) => v + 1)} />
+              <PreferencesCalcul groupe={groupeChoisi.cle} onModifie={() => setVersionSae((v) => v + 1)} />
               <CoursHorsMaquette groupe={groupeChoisi.cle} onModifie={() => setVersionSae((v) => v + 1)} />
               {verification && <ARegler verification={verification} />}
               <p className="generation-duree">
