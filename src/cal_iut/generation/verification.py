@@ -175,6 +175,27 @@ def controle_des_rattachements(racine: Path, groupe: str) -> list[dict]:
     }]
 
 
+def controle_des_enseignants_repris(racine: Path, groupe: str) -> list[dict]:
+    """Les modules sans responsable dans MMI Prévi au moment de la
+    récupération : ils gardent l'enseignant de la maquette précédente."""
+    from cal_iut.ingestion import mmi_previ
+
+    infos = mmi_previ.etat_de_la_copie(racine, groupe) or {}
+    repris = [r for r in infos.get("enseignants_repris") or [] if isinstance(r, dict)]
+    if not repris:
+        return []
+    return [{
+        "severite": "alerte",
+        "controle": "maquette.enseignant_repris",
+        "message": (
+            f"{len(repris)} module(s) n'ont pas d'enseignant dans MMI Prévi : "
+            "ils gardent celui de la maquette précédente."
+        ),
+        "quoi_faire": "Affecter l'enseignant dans MMI Prévi, puis récupérer la maquette à nouveau.",
+        "details": [f"{r.get('code')} ({r.get('semestre')}) : placé avec {r.get('enseignant')}" for r in repris],
+    }]
+
+
 def avant_de_generer(groupe: str, racine: Path | None = None) -> dict:
     """Ce qu'il reste à régler avant de générer ce groupe de semestres.
 
@@ -215,6 +236,7 @@ def avant_de_generer(groupe: str, racine: Path | None = None) -> dict:
             )
             constats = [c for c in rapport["constats"] if c["severite"] in ("erreur", "alerte")]
             constats += controle_des_rattachements(racine, groupe)
+            constats += controle_des_enseignants_repris(racine, groupe)
     constats = controle_celcat(racine) + constats
     constats = [{**c, "bloquant": est_bloquant(c)} for c in constats]
     constats.sort(key=lambda c: (not c["bloquant"], c["severite"] != "erreur"))

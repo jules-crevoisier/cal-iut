@@ -230,6 +230,28 @@ def test_un_module_sans_responsable_bloque_tout_sans_rien_ecrire(serveur, racine
     assert mmi_previ.lire_copie(racine, "even") is None
 
 
+def test_un_module_sans_responsable_garde_celui_de_la_maquette_en_vigueur(serveur, racine):
+    """WR403D et WRA403M au 01/12/2026 : plus d'enseignant dans MMI Prévi,
+    alors que la maquette précédente en avait un."""
+    sans = _module("WR201", "S2", lead=None)
+    sans["lead"] = {"code": None, "nom": "Responsable département", "prenom": "X"}
+    serveur.maquette = [sans, _module("WR401", "S4", "BUT2-DEV-FI")]
+    serveur.progression = [_progression("WR201", "S2", lead=None), _progression("WR401", "S4", "BUT2-DEV-FI")]
+    resultat = mmi_previ.recuperer(racine, "even", "admin")
+    assert resultat["source"]["enseignants_repris"] == [{"code": "WR201", "semestre": "S2", "enseignant": "ABC"}]
+    maquette, progression = mmi_previ.lire_copie(racine, "even")
+    assert [m["lead"]["code"] for m in maquette] == ["ABC", "ABC"]
+    assert [m["lead"]["code"] for m in progression] == ["ABC", "ABC"]
+
+    from cal_iut.generation import verification
+
+    constats = verification.controle_des_enseignants_repris(racine, "even")
+    assert [c["controle"] for c in constats] == ["maquette.enseignant_repris"]
+    assert constats[0]["details"] == ["WR201 (S2) : placé avec ABC"]
+    assert not verification.est_bloquant(constats[0])
+    assert verification.controle_des_enseignants_repris(racine, "odd") == []
+
+
 @pytest.mark.parametrize(
     "maquette",
     [
