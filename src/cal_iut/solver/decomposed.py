@@ -66,6 +66,7 @@ from cal_iut.models.entities import Group, TeacherAvailability, TeacherDuo, Week
 from cal_iut.models.session import SessionToPlace
 from cal_iut.models.timetable import DAYS_PER_WEEK, SLOTS_PER_DAY
 from cal_iut.solver.constraints import (
+    _week_parity,
     add_blocked_calendar_constraints,
     add_cohort_sequence_constraints,
     add_duo_synchronized_rare_room_constraints,
@@ -304,11 +305,8 @@ def _teacher_available_slots_by_week(
     `forbidden_slots` : elle les remplace comme borne haute, d'où le calcul par
     intersection ci-dessous plutôt qu'un simple cumul de créneaux bloqués.
 
-    Les règles de parité (`week_parity_rules`) sont volontairement ignorées
-    ici : elles retirent au plus un créneau par jour une semaine sur deux, donc
-    sous-estimer leur effet ne peut pas rendre une semaine infaisable à
-    l'étage 3 de façon structurelle — contrairement à une liste blanche, qui
-    peut fermer des journées entières.
+    Les règles de parité (`week_parity_rules`) sont comptées depuis le
+    01/12/2026 : elles peuvent fermer une journée entière une semaine sur deux.
     """
     return {
         cle: len(ouverts)
@@ -353,6 +351,17 @@ def _teacher_open_slots_by_week(
             open_slots -= set(avail.forbidden_slots or [])
             if avail.teacher_code in no_thursday_pm:
                 open_slots -= {(3, s) for s in (3, 4, 5)}
+
+            # Indisponibilités une semaine sur deux : ignorées ici jusqu'au
+            # 01/12/2026. Cas réel : 22 séances données à un enseignant une
+            # semaine où son mercredi est fermé (21 créneaux), semaine prouvée
+            # impossible à l'étage 3. Même lecture que
+            # `add_teacher_availability_constraints`.
+            if avail.week_parity_rules and calendar is not None:
+                parite = _week_parity(calendar, week_offset, w, avail.parity_reference)
+                for regle in avail.week_parity_rules:
+                    if parite is not None and regle.parity == parite:
+                        open_slots -= {(regle.day, s) for s in regle.slots}
 
             if calendar is not None:
                 for day in range(DAYS_PER_WEEK):

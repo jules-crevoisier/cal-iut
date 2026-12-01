@@ -252,3 +252,17 @@ def test_sans_progression_declaree_seules_les_paires_ordonnees_comptent():
     seances = _module(("a", SessionType.TD, "VAC"), ("b", SessionType.TD, "TIT"))
     capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI, PAS_LE_VENDREDI_APRES_MIDI], 3, CAL, 1)
     assert capacite.regles_d_ordre(seances, GROUPES, set(), 3, frozenset()) == []
+
+
+def test_une_indisponibilite_une_semaine_sur_deux_retire_ses_creneaux():
+    """Cas réel du 01/12/2026 : un enseignant absent le mercredi des semaines
+    paires recevait 22 séances une semaine où il n'avait que 21 créneaux."""
+    from cal_iut.models.entities import TeacherWeekParityRule
+
+    regle = TeacherAvailability(
+        teacher_code="PAR",
+        week_parity_rules=[TeacherWeekParityRule(parity="paire", day=2, slots=[0, 1, 2, 3, 4, 5])],
+    )
+    capacite = _CapaciteEnseignants([regle], 4, CAL, 1)
+    comptes = sorted(len(capacite.ouverts("PAR", w)) for w in range(4))
+    assert comptes == [24, 24, 30, 30]
