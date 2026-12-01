@@ -165,7 +165,10 @@ def test_without_long_budget_the_standard_three_attempts_still_apply(monkeypatch
 
     def fake_solve_week_detail(week_sessions, absolute_week, **kwargs):
         calls.append((kwargs["time_limit_seconds"], kwargs["random_seed"]))
-        return "INFEASIBLE", {}  # force l'épuisement des 3 tentatives
+        # `UNKNOWN` (temps écoulé), pas `INFEASIBLE` : depuis le 01/12/2026 une
+        # preuve d'impossibilité arrête les tentatives, cf.
+        # tests/test_generation_rapide_2026_12_01.py.
+        return "UNKNOWN", {}  # force l'épuisement des 3 tentatives
 
     monkeypatch.setattr("cal_iut.solver.decomposed.solve_week_detail", fake_solve_week_detail)
 
@@ -187,4 +190,4 @@ def test_without_long_budget_the_standard_three_attempts_still_apply(monkeypatch
     )
 
     assert calls == [(90, 2027), (90, 7027), (270, 11027)]
-    assert status_name == "INFEASIBLE"
+    assert status_name == "UNKNOWN"
