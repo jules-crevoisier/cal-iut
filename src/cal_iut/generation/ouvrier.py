@@ -320,6 +320,12 @@ class Ouvrier:
                     raise Annulee
                 time.sleep(2)
         texte = trace.read_text(encoding="utf-8", errors="replace")
+        # `solveur.log` est réécrit à chaque tentative : en garder une copie
+        # par graine, sinon on ne sait plus pourquoi une tentative a échoué.
+        try:
+            shutil.copyfile(trace, self.dossier / f"solveur-{graine}.log")
+        except OSError:
+            pass
         for ligne in texte.splitlines():
             if ligne.startswith("Solver status:"):
                 return ligne.split(":", 1)[1].strip()
