@@ -211,3 +211,23 @@ def test_une_suite_trop_longue_pour_les_creneaux_restants_est_refusee():
     assert resultat.status in ("OPTIMAL", "FEASIBLE")
     semaines = resultat.week_by_session
     assert len({semaines[s.id] for s in seances}) > 1
+
+
+def test_la_suite_rendue_est_la_plus_courte_qui_ne_tient_pas():
+    """Défaut du premier jet (01/12/2026) : pour « TD libre, TD du vendredi
+    après-midi, TP impossible le vendredi après-midi », la règle rendait les
+    trois séances au lieu des deux dernières. La paire fautive pouvait alors
+    partager une semaine dès que la première séance était ailleurs."""
+    commun = {
+        "course_code": "WS401D", "course_name": "Test", "semestre": "S1", "parcours": "BUT1",
+        "annee": "BUT1", "group_ids": ["but1-td-ab"],
+    }
+    seances = [
+        SessionToPlace(id="a", session_type=SessionType.TD, sequence_order=1, teacher_codes=["VAC"], **commun),
+        SessionToPlace(id="b", session_type=SessionType.TD, sequence_order=2, teacher_codes=["VAC"], **commun),
+        SessionToPlace(id="c", session_type=SessionType.TP, sequence_order=3, teacher_codes=["TIT"], **commun),
+    ]
+    capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI, PAS_LE_VENDREDI_APRES_MIDI], 3, CAL, 1)
+    impossibles = capacite.suites_impossibles(seances, GROUPES, {("a", "b"), ("b", "c")}, 3)
+    assert (("b", "c"), 1) in impossibles
+    assert all(suite == ("b", "c") for suite, _ in impossibles)

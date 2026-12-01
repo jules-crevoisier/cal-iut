@@ -645,14 +645,17 @@ class _CapaciteEnseignants:
                 if len(courant) > 1:
                     troncons.append(tuple(courant))
                 for troncon in troncons:
-                    fin_precedente = -1
-                    for debut in range(len(troncon) - 1):
-                        fin = debut + _longueur_tenable(troncon, debut, w)
-                        if fin >= len(troncon):
+                    n = len(troncon)
+                    # fins[d] = indice de la première séance qui ne tient plus
+                    # quand la suite commence à `d` (n si tout tient).
+                    fins = [d + _longueur_tenable(troncon, d, w) for d in range(n)]
+                    for debut in range(n - 1):
+                        if fins[debut] >= n:
                             break  # tout le reste tient : les débuts suivants aussi
-                        if fin > fin_precedente:  # sinon une suite plus courte la couvre déjà
-                            trouvees.add((troncon[debut : fin + 1], w))
-                        fin_precedente = fin
+                        # Minimale seulement si, privée de sa première séance,
+                        # elle tient : sinon la suite plus courte la remplace.
+                        if fins[debut + 1] > fins[debut]:
+                            trouvees.add((troncon[debut : fins[debut] + 1], w))
         return sorted(trouvees)
 
     def accepte(self, session: SessionToPlace, w: int, deja: list[SessionToPlace]) -> bool:
