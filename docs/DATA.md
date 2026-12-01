@@ -1308,7 +1308,10 @@ En mode décomposé, plusieurs poids mous sont fixés dans `solver/decomposed.py
 | Une cohorte n'a qu'un cours à la fois (CM promo, TD, TP) | Dur | Forçable | `groups.yaml` (`enforce_student_cohort`) |
 | Au plus 23 créneaux (34 h 30) par semaine et par cohorte, FI et FC | Dur | Non vérifié | `fi_weekly_cap_slots`, `fc_weekly_cap_slots` ; dérogations `weekly_cap_exceptions` |
 | Ordre de la progression dans un même groupe | Dur | Forçable | `progression.json` (`enforce_sequence`) |
-| Ordre CM ↔ TD/TP vu par l'étudiant : dur dans la semaine, mou entre semaines (60 par semaine de retard) | Dur / mou | Forçable | `progression.json` (`cohort_order_weight`) |
+| Ordre de la progression vu par l'étudiant (CM, TD, TP confondus) : une séance ne passe jamais avant celles qui la précèdent. **Exception** : un TP peut passer avant le TD prévu devant lui | Dur | Forçable | `progression.json` (`cohort_order_hard`) |
+| TD avant TP, comme dans la progression de l'enseignant : un TP ne prend de l'avance qu'en dernier recours (120 par semaine d'avance, 150 dans la semaine) | Mou (fort) | Non vérifié | `td_before_tp_weight` |
+| Quand un TD a lieu, **tous** les groupes de TP du parcours en sont au même point du module | Dur | Non vérifié | `tp_level_hard` ; contrôle « Groupes de TP au même niveau » |
+| La même séance la même semaine pour les groupes frères (TP d'un parcours, TD d'un parcours) : 60 par semaine d'écart | Mou | Non vérifié | `sibling_sync_weight` |
 | Une évaluation après tout le contenu qui la précède | Dur | Forçable | `progression.json` (`eval`) |
 | Bornes de début, de fin, fenêtres de dates | Dur | Non vérifié | `course_scheduling_rules.yaml` (`enforce_course_min_week`, `enforce_session_date_windows`) |
 | Blocs de 3 h ou 4 h 30 sur une même demi-journée | Dur | Non vérifié | `double_sessions.yaml` |
@@ -1463,7 +1466,11 @@ BUT3-CREACOM-FC a alors 38 jours libres, soit 228 créneaux. Les parcours FI ne 
     deux à deux : leur nombre ne dépasse pas les créneaux ouverts au parcours (première semaine du semestre :
     14 CM de promo et 14 séances d'un même enseignant pour 27 créneaux).
 - Mesure du 01/12/2026 sur les données réelles du pair (1 498 séances à placer, 4 processeurs) : 1 498 placées,
-  aucune semaine impossible, 10 min 44. La durée varie d'un calcul à l'autre (voir plus bas).
+  aucune semaine impossible, 10 min 44 ; puis 6 min 49 avec les règles « TD avant TP en préférence » et « groupes
+  de TP au même niveau », toutes les semaines résolues du premier coup. La durée varie d'un calcul à l'autre
+  (voir plus bas).
+- Ces deux règles (demande du 01/12/2026) : 0 TD sur 296 avec des groupes de TP à des niveaux différents (71
+  avant), 945 séances jumelles sur 956 la même semaine (762 avant), 16 TP sur 708 passés avant leur TD.
 - Les résultats sont appliqués dans l'ordre des semaines : le parallélisme lui-même ne change pas le résultat.
 - **Mais le résultat n'est pas reproductible** : avec une limite de temps et plusieurs workers, CP-SAT varie
   d'un run à l'autre, malgré une graine fixe (`random_seed=2027`). Deux runs identiques peuvent différer.

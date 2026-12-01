@@ -24,7 +24,7 @@ from cal_iut.calendar.academic import (
 )
 from cal_iut.ingestion.constraints_loader import allowed_week_days_for_parcours
 from cal_iut.solver.decomposed import _cours_avec_progression_declaree
-from cal_iut.models.entities import Group, Room, TeacherAvailability
+from cal_iut.models.entities import Group, Room, SessionType, TeacherAvailability
 from cal_iut.models.group_scope import expand_group_filter, resolve_tp_ids_for_td
 from cal_iut.models.session import SessionToPlace
 from cal_iut.solver.constraints import paires_d_ordre_d_une_vue, sae_blocked_days_by_parcours
@@ -571,6 +571,46 @@ def _rule_checks(
                     if cohort_violations
                     else ""
                 )
+            ),
+        }
+    )
+
+    # -- Groupes de TP au même niveau quand un TD a lieu (01/12/2026) --
+    # « Il faut absolument que tous les groupes aient fait leur 2e TP avant
+    # d'enchaîner sur le TD. » Cf. `add_tp_au_meme_niveau_constraints`.
+    from cal_iut.solver.constraints import (
+        paires_td_avant_tp_par_cohorte,
+        seances_jumelles,
+        td_par_parcours,
+    )
+
+    td_du_module = td_par_parcours(placed_sessions, groups)
+    td_verifies: set[str] = set()
+    td_desynchronises: dict[str, tuple[str, str]] = {}
+    for parcours, a, b in seances_jumelles(placed_sessions, groups):
+        if a.session_type != SessionType.TP:
+            continue
+        for td in td_du_module.get((a.course_code, a.semestre, parcours), ()):
+            td_verifies.add(td.id)
+            if (t_of[a.id] < t_of[td.id]) != (t_of[b.id] < t_of[td.id]):
+                td_desynchronises.setdefault(td.id, (a.id, b.id))
+    tp_en_avance = [
+        (td_id, tp_id)
+        for td_id, tp_id in paires_td_avant_tp_par_cohorte(placed_sessions, groups)
+        if t_of[tp_id] < t_of[td_id]
+    ]
+    exemple = next(iter(td_desynchronises.items()), None)
+    checks.append(
+        {
+            "id": "tp_au_meme_niveau",
+            "label": "Groupes de TP au même niveau quand un TD a lieu",
+            "status": "pass" if not td_desynchronises else "fail",
+            "detail": (
+                f"{len(td_desynchronises)}/{len(td_verifies)} TD ont lieu alors que les groupes de TP "
+                "n'en sont pas au même point du module."
+                + (f" Ex. {exemple[0]} : {exemple[1][0]} et {exemple[1][1]}." if exemple else "")
+                + f" {len(tp_en_avance)} TP passent avant le TD que la progression met devant eux "
+                "(toléré en dernier recours)."
             ),
         }
     )

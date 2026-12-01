@@ -59,6 +59,8 @@ REGLES: tuple[Regle, ...] = (
           "progression.json", "pedagogical_order"),
     Regle("ordre_cohorte", "Ordre vu par l'étudiant (CM avant les TD/TP qui suivent)",
           "constraints.cohort_sequence_pairs", "cohort_pedagogical_order"),
+    Regle("tp_au_meme_niveau", "Groupes de TP au même niveau quand un TD a lieu",
+          "constraints.add_tp_au_meme_niveau_constraints", "tp_au_meme_niveau"),
     Regle("eval_apres_contenu", "Évaluation placée après tout le contenu du module",
           "constraints._add_eval_after_cohort_content_constraints", "eval_after_content"),
     Regle("fenetres_dates", "Fenêtres de dates civiles imposées à une séance",
