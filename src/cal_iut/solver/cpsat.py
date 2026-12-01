@@ -196,7 +196,7 @@ class SolverConfig:
     # Tours de la boucle de retour étage 3 -> étage 2 (coupes de Benders
     # logiques, cf. `decomposed._cuts_from_failed_weeks`). 0 = l'étage 2 décide
     # une fois pour toutes, sans jamais apprendre de ses échecs.
-    benders_rounds: int = 3
+    benders_rounds: int = 6
     # Salles uniques à ne pas surcharger (cf. `solver/salles_rares.py`) ;
     # chemin décomposé seulement. None = le calcul ignore les salles.
     salles_rares: object | None = None

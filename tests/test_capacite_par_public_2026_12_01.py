@@ -11,6 +11,7 @@ rééquilibrage, qui ne connaissait que le plafond nominal de l'enseignant.
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 
 from cal_iut.calendar.academic import build_default_calendar_2026_2027
@@ -181,53 +182,73 @@ def test_l_ordre_reste_libre_quand_un_creneau_le_permet():
     assert capacite.ordre_possible(td, tp, 1)
 
 
-def test_une_suite_trop_longue_pour_les_creneaux_restants_est_refusee():
-    """Cas réel : un TD le vendredi après-midi (14h au plus tôt), puis trois TP
-    à faire dans l'ordre. Il ne reste que deux créneaux après le TD : les
-    quatre ne peuvent pas partager la semaine, trois le peuvent."""
-    commun = {
-        "course_code": "WR406D", "course_name": "Test", "semestre": "S1", "parcours": "BUT1",
-        "annee": "BUT1", "group_ids": ["but1-td-ab"],
-    }
-    td = SessionToPlace(id="td", session_type=SessionType.TD, sequence_order=1, teacher_codes=["VAC"], **commun)
-    # Les types alternent : sans progression déclarée, deux séances de même
-    # type qui se suivent ne sont pas ordonnées (cf. `assign_weeks`).
-    tps = [
-        SessionToPlace(id=f"tp{i}", session_type=genre, sequence_order=1 + i, teacher_codes=["LIB"], **commun)
-        for i, genre in ((1, SessionType.TP), (2, SessionType.CM), (3, SessionType.TP))
-    ]
-    seances = [td, *tps]
-    paires = {("td", "tp1"), ("tp1", "tp2"), ("tp2", "tp3")}
-    capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI], 3, CAL, 1)
-    impossibles = capacite.suites_impossibles(seances, GROUPES, paires, 3)
-    # La semaine 0 est fermée aux FI (intégration) : rien à en dire ici.
-    assert (("td", "tp1", "tp2", "tp3"), 1) in impossibles
-    assert all(len(suite) == 4 for suite, _ in impossibles)
+DECLARE = frozenset({("WR406D", "S1")})
 
+
+def _module(*seances: tuple[str, SessionType, str]) -> list[SessionToPlace]:
+    """Séances d'un même module et d'un même groupe, dans l'ordre donné."""
+    return [
+        SessionToPlace(
+            id=sid, course_code="WR406D", course_name="Test", semestre="S1", parcours="BUT1",
+            annee="BUT1", group_ids=["but1-td-ab"], session_type=genre, sequence_order=rang,
+            teacher_codes=[enseignant],
+        )
+        for rang, (sid, genre, enseignant) in enumerate(seances, start=1)
+    ]
+
+
+def _paires(seances: list[SessionToPlace]) -> set[tuple[str, str]]:
+    return {(a.id, b.id) for a, b in pairwise(seances)}
+
+
+def test_un_td_du_vendredi_apres_midi_ne_laisse_que_deux_seances_apres_lui():
+    """Cas réel : un TD à 14h le vendredi au plus tôt, puis trois TP. Deux
+    créneaux restent après le TD : au plus deux TP la même semaine."""
+    seances = _module(
+        ("td", SessionType.TD, "VAC"), ("tp1", SessionType.TP, "LIB"),
+        ("tp2", SessionType.TP, "LIB"), ("tp3", SessionType.TP, "LIB"),
+    )
+    capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI], 3, CAL, 1)
+    regles = capacite.regles_d_ordre(seances, GROUPES, _paires(seances), 3, DECLARE)
+    assert ("td", ("tp1", "tp2", "tp3"), 1, 2) in regles
+
+
+def test_l_ordre_vaut_aussi_entre_seances_non_voisines_de_la_progression():
+    """Cas réel : TD n°7 puis TP n°1 à 3, alors que les TD n°8 à 10 qui les
+    séparent dans la progression sont d'autres semaines. La répartition doit
+    séparer le TD n°7 d'au moins un des TP."""
+    seances = _module(
+        ("td7", SessionType.TD, "VAC"), ("td8", SessionType.TD, "VAC"),
+        ("tp1", SessionType.TP, "LIB"), ("tp2", SessionType.TP, "LIB"), ("tp3", SessionType.TP, "LIB"),
+    )
     resultat = assign_weeks(
-        seances, GROUPES, 3, calendar=CAL, week_offset=1,
+        seances, GROUPES, 4, calendar=CAL, week_offset=1,
         teacher_availability=[VENDREDI_APRES_MIDI], time_limit_seconds=20, num_workers=4,
     )
     assert resultat.status in ("OPTIMAL", "FEASIBLE")
-    semaines = resultat.week_by_session
-    assert len({semaines[s.id] for s in seances}) > 1
+    semaine = resultat.week_by_session
+    for td in ("td7", "td8"):
+        suivants = [s for s in ("td8", "tp1", "tp2", "tp3") if s > td or s.startswith("tp")]
+        ensemble = [s for s in suivants if s != td and semaine[s] == semaine[td]]
+        assert len(ensemble) <= 2, (td, semaine)
 
 
-def test_la_suite_rendue_est_la_plus_courte_qui_ne_tient_pas():
-    """Défaut du premier jet (01/12/2026) : pour « TD libre, TD du vendredi
-    après-midi, TP impossible le vendredi après-midi », la règle rendait les
-    trois séances au lieu des deux dernières. La paire fautive pouvait alors
-    partager une semaine dès que la première séance était ailleurs."""
-    commun = {
-        "course_code": "WS401D", "course_name": "Test", "semestre": "S1", "parcours": "BUT1",
-        "annee": "BUT1", "group_ids": ["but1-td-ab"],
-    }
-    seances = [
-        SessionToPlace(id="a", session_type=SessionType.TD, sequence_order=1, teacher_codes=["VAC"], **commun),
-        SessionToPlace(id="b", session_type=SessionType.TD, sequence_order=2, teacher_codes=["VAC"], **commun),
-        SessionToPlace(id="c", session_type=SessionType.TP, sequence_order=3, teacher_codes=["TIT"], **commun),
-    ]
+def test_la_paire_fautive_est_interdite_meme_precedee_d_une_autre_seance():
+    """Défaut du premier jet (01/12/2026) : pour « TD, TD du vendredi
+    après-midi, TP impossible le vendredi après-midi », seules les trois
+    séances ensemble étaient interdites ; la paire fautive passait encore."""
+    seances = _module(
+        ("a", SessionType.TD, "VAC"), ("b", SessionType.TD, "VAC"), ("c", SessionType.TP, "TIT"),
+    )
     capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI, PAS_LE_VENDREDI_APRES_MIDI], 3, CAL, 1)
-    impossibles = capacite.suites_impossibles(seances, GROUPES, {("a", "b"), ("b", "c")}, 3)
-    assert (("b", "c"), 1) in impossibles
-    assert all(suite == ("b", "c") for suite, _ in impossibles)
+    regles = capacite.regles_d_ordre(seances, GROUPES, _paires(seances), 3, DECLARE)
+    assert ("b", ("c",), 1, 0) in regles
+    assert ("a", ("c",), 1, 0) in regles
+
+
+def test_sans_progression_declaree_seules_les_paires_ordonnees_comptent():
+    """Deux TD du même groupe ne sont pas ordonnés quand le module n'a pas de
+    progression déclarée : aucune règle entre eux."""
+    seances = _module(("a", SessionType.TD, "VAC"), ("b", SessionType.TD, "TIT"))
+    capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI, PAS_LE_VENDREDI_APRES_MIDI], 3, CAL, 1)
+    assert capacite.regles_d_ordre(seances, GROUPES, set(), 3, frozenset()) == []

@@ -35,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import lru_cache
+from itertools import pairwise
 from pathlib import Path
 
 from ortools.sat.python import cp_model
@@ -173,6 +174,10 @@ def _cours_avec_progression_declaree(root: Path) -> frozenset[tuple[str, str]]:
 # semaine est rendue à la reprise à pleine puissance (cf. `ArretSansProgres`).
 # Dix fois le temps mis par une semaine faisable pour sa première solution.
 SANS_SOLUTION_PASSE_LARGE_S = 20.0
+# Coût d'une séance changée de semaine quand l'étage 2 est relancé après des
+# coupes : de l'ordre d'une semaine de retard CM/TD (60), pour qu'une relance
+# ne déplace que ce que les coupes exigent.
+POIDS_STABILITE_REPRISE = 40
 
 
 def default_num_workers() -> int:
@@ -552,30 +557,41 @@ class _CapaciteEnseignants:
             return True  # semaine fermée à l'une des deux : un autre plafond s'en charge
         return min(a) < max(b)
 
-    def suites_impossibles(
+    def regles_d_ordre(
         self,
         sessions: list[SessionToPlace],
         groups: list[Group] | None,
         paires_ordonnees: set[tuple[str, str]],
         weeks: int,
-    ) -> list[tuple[tuple[str, ...], int]]:
-        """Les suites de séances `(ids, semaine)` qui ne peuvent PAS tenir
-        toutes dans cette semaine, parce que l'étage 3 doit les placer dans
-        l'ordre et que les créneaux ne le permettent pas.
+        cours_avec_progression: frozenset[tuple[str, str]] | set[tuple[str, str]] = frozenset(),
+    ) -> list[tuple[str, tuple[str, ...], int, int]]:
+        """Ce que l'ordre des séances impose à la répartition par semaine.
 
-        Une suite = des séances d'un même module vues par un même étudiant,
-        chaque séance devant précéder la suivante (`paires_ordonnees`, les
-        paires que l'étage 3 ordonne en dur). Cas réel du 01/12/2026 : un TD
-        le vendredi à 14h au plus tôt (enseignante du vendredi après-midi)
-        suivi de trois TP ; il ne reste que deux créneaux après lui.
+        Rend des règles `(pivot, autres, semaine, k)` : « si `pivot` est dans
+        cette semaine, au plus `k` des `autres` peuvent y être aussi ».
 
-        Seules les suites MINIMALES sont rendues (toute suite plus courte
-        tient), et seulement quand c'est certain : on donne à chaque séance
-        le premier créneau ouvert après la précédente, ce qui est le mieux
-        qu'un horaire puisse faire.
+        L'étage 3 ordonne en dur les séances d'un même module qu'un même
+        étudiant suit, PARMI CELLES PRÉSENTES DANS LA SEMAINE. Deux séances
+        d'un module à progression déclarée sont donc ordonnées dès qu'elles
+        partagent une semaine, même si d'autres séances du module, placées
+        ailleurs, les séparent dans la progression. Cas réels du 01/12/2026
+        (enseignante présente le seul vendredi après-midi, trois créneaux) :
+
+        - son TD puis un CM d'un collègue absent à ce moment-là : aucun
+          créneau après le TD, k = 0 ;
+        - son TD n°7 puis les TP n°1, 2 et 3 (les TD n°8 à 10 étant d'autres
+          semaines) : deux créneaux après le TD, k = 2 ;
+        - en miroir, une séance qui ne peut avoir lieu que le lundi matin
+          borne le nombre de séances qui la précèdent.
+
+        Les séances suivantes occupent des créneaux distincts, tous après le
+        premier créneau possible du pivot : `k` est le nombre de ces créneaux.
+        C'est une condition nécessaire, jamais plus sévère que l'étage 3.
+
+        Module sans progression déclarée : deux séances de même type et de
+        même groupe ne sont pas ordonnées (cf. `assign_weeks`), on s'en tient
+        alors aux paires consécutives de `paires_ordonnees`.
         """
-        from bisect import bisect_right
-
         from cal_iut.solver.resources import build_student_cohorts
 
         cohortes = build_student_cohorts(groups) if groups else {}
@@ -584,79 +600,82 @@ class _CapaciteEnseignants:
             if s.sequence_order is not None:
                 par_cours[(s.course_code, s.semestre)].append(s)
 
-        chaines: set[tuple[str, ...]] = set()
-        par_id = {s.id: s for s in sessions}
-        for seances in par_cours.values():
-            vues = (
-                [[s for s in seances if ids.intersection(s.group_ids)] for ids in cohortes.values()]
-                if cohortes
-                else []
-            )
-            # Sans cohortes connues : les séances d'un même groupe brut.
-            groupes_bruts = {gid for s in seances for gid in s.group_ids}
-            vues += [[s for s in seances if gid in s.group_ids] for gid in groupes_bruts]
-            for visibles in vues:
-                ordonnees = sorted(visibles, key=lambda s: (s.sequence_order or 0, s.id))
-                courante: list[str] = []
-                for s in ordonnees:
-                    if courante and (courante[-1], s.id) in paires_ordonnees:
-                        courante.append(s.id)
-                    else:
-                        if len(courante) > 1:
-                            chaines.add(tuple(courante))
-                        courante = [s.id]
-                if len(courante) > 1:
-                    chaines.add(tuple(courante))
+        positions: dict[tuple[str, int], frozenset[int]] = {}
 
-        trouvees: set[tuple[tuple[str, ...], int]] = set()
-        positions: dict[tuple[str, int], list[int]] = {}
-
-        def _positions(sid: str, w: int) -> list[int]:
-            cle = (sid, w)
+        def _positions(s: SessionToPlace, w: int) -> frozenset[int]:
+            cle = (s.id, w)
             if cle not in positions:
-                positions[cle] = sorted(self.positions(par_id[sid], w))
+                positions[cle] = self.positions(s, w)
             return positions[cle]
 
-        def _longueur_tenable(troncon: tuple[str, ...], debut: int, w: int) -> int:
-            """Nombre de séances, à partir de `debut`, qui tiennent dans l'ordre."""
-            derniere = -1
-            for k in range(debut, len(troncon)):
-                libres = _positions(troncon[k], w)
-                i = bisect_right(libres, derniere)
-                if i == len(libres):
-                    return k - debut
-                derniere = libres[i]
-            return len(troncon) - debut
+        regles: dict[tuple[str, tuple[str, ...], int], int] = {}
 
-        for chaine in sorted(chaines):
-            for w in range(weeks):
-                # Une séance sans aucun créneau cette semaine n'y sera pas
-                # (un autre plafond s'en charge) : elle coupe la suite en
-                # tronçons, chacun examiné seul.
-                troncons: list[tuple[str, ...]] = []
-                courant: list[str] = []
-                for sid in chaine:
-                    if _positions(sid, w):
-                        courant.append(sid)
+        def _noter(pivot: str, autres: list[str], w: int, k: int) -> None:
+            cle = (pivot, tuple(sorted(autres)), w)
+            regles[cle] = min(k, regles.get(cle, k))
+
+        for cle_cours, seances in par_cours.items():
+            vues = [[s for s in seances if ids.intersection(s.group_ids)] for ids in cohortes.values()]
+            groupes_bruts = {gid for s in seances for gid in s.group_ids}
+            vues += [[s for s in seances if gid in s.group_ids] for gid in groupes_bruts]
+            deja_vues: set[tuple[str, ...]] = set()
+            for visibles in vues:
+                ordonnees = sorted(visibles, key=lambda s: (s.sequence_order or 0, s.id))
+                signature = tuple(s.id for s in ordonnees)
+                if len(ordonnees) < 2 or signature in deja_vues:
+                    continue
+                deja_vues.add(signature)
+
+                if cle_cours not in cours_avec_progression:
+                    for avant, apres in pairwise(ordonnees):
+                        if (avant.id, apres.id) not in paires_ordonnees:
+                            continue
+                        for w in range(weeks):
+                            if not self.ordre_possible(avant, apres, w):
+                                _noter(avant.id, [apres.id], w, 0)
+                    continue
+
+                # Progression déclarée : tronçons sans deux séances de même
+                # rang (deux séances de même rang ne sont pas ordonnées entre
+                # elles, et l'ordre ne se propage pas à travers elles).
+                rangs: dict[int, int] = defaultdict(int)
+                for s in ordonnees:
+                    rangs[s.sequence_order or 0] += 1
+                troncons: list[list[SessionToPlace]] = [[]]
+                for s in ordonnees:
+                    if rangs[s.sequence_order or 0] > 1:
+                        troncons.append([])
                     else:
-                        if len(courant) > 1:
-                            troncons.append(tuple(courant))
-                        courant = []
-                if len(courant) > 1:
-                    troncons.append(tuple(courant))
+                        troncons[-1].append(s)
+
                 for troncon in troncons:
-                    n = len(troncon)
-                    # fins[d] = indice de la première séance qui ne tient plus
-                    # quand la suite commence à `d` (n si tout tient).
-                    fins = [d + _longueur_tenable(troncon, d, w) for d in range(n)]
-                    for debut in range(n - 1):
-                        if fins[debut] >= n:
-                            break  # tout le reste tient : les débuts suivants aussi
-                        # Minimale seulement si, privée de sa première séance,
-                        # elle tient : sinon la suite plus courte la remplace.
-                        if fins[debut + 1] > fins[debut]:
-                            trouvees.add((troncon[debut : fins[debut] + 1], w))
-        return sorted(trouvees)
+                    if len(troncon) < 2:
+                        continue
+                    for w in range(weeks):
+                        ouvertes = [(s, _positions(s, w)) for s in troncon]
+                        for i, (pivot, p_pivot) in enumerate(ouvertes):
+                            if not p_pivot:
+                                continue  # semaine fermée au pivot : un autre plafond s'en charge
+                            # Les suivantes : toutes après le premier créneau du pivot.
+                            premier = min(p_pivot)
+                            suivantes = [(s, p) for s, p in ouvertes[i + 1 :] if p]
+                            libres: set[int] = set()
+                            for s, p in suivantes:
+                                apres_pivot = {x for x in p if x > premier}
+                                if not apres_pivot:
+                                    _noter(pivot.id, [s.id], w, 0)
+                                libres |= apres_pivot
+                            if len(libres) < len(suivantes):
+                                _noter(pivot.id, [s.id for s, _ in suivantes], w, len(libres))
+                            # Les précédentes : toutes avant le dernier créneau du pivot.
+                            dernier = max(p_pivot)
+                            precedentes = [(s, p) for s, p in ouvertes[:i] if p]
+                            libres = set()
+                            for _s, p in precedentes:
+                                libres |= {x for x in p if x < dernier}
+                            if len(libres) < len(precedentes):
+                                _noter(pivot.id, [s.id for s, _ in precedentes], w, len(libres))
+        return sorted((pivot, autres, w, k) for (pivot, autres, w), k in regles.items())
 
     def accepte(self, session: SessionToPlace, w: int, deja: list[SessionToPlace]) -> bool:
         """La séance tient-elle encore dans la semaine `w`, vu les séances
@@ -855,6 +874,13 @@ def assign_weeks(
     # d'une passe précédente — cf. `solve_decomposed` et le commentaire sur les
     # coupes plus bas.
     forbidden_combinations: list[tuple[int, list[str]]] | None = None,
+    # Reprise (01/12/2026) : la répartition précédente sert de point de
+    # départ, et chaque séance changée de semaine coûte `poids_stabilite`.
+    # Mesuré sur les données réelles du pair : repartie de zéro, une relance
+    # prenait ses 180 s entières (la solution s'améliore encore à la limite)
+    # et changeait une vingtaine de semaines, toutes à recalculer à l'étage 3.
+    depart: dict[str, int] | None = None,
+    poids_stabilite: int = 0,
 ) -> WeekAssignmentResult:
     """Étage 2 : une semaine par séance (domaine ~n_weeks, pas ~n_weeks*30)."""
     model = cp_model.CpModel()
@@ -1040,7 +1066,7 @@ def assign_weeks(
             paires_ordonnees.add((before, after))
     # Des séances à faire dans l'ordre ne partagent pas une semaine où les
     # créneaux ne permettent pas de les ordonner (cf.
-    # `_CapaciteEnseignants.suites_impossibles`).
+    # `_CapaciteEnseignants.regles_d_ordre`).
     dans_la_semaine: dict[tuple[str, int], cp_model.IntVar] = {}
 
     def _dans(sid: str, w: int) -> cp_model.IntVar:
@@ -1052,11 +1078,16 @@ def assign_weeks(
             dans_la_semaine[cle] = ind
         return dans_la_semaine[cle]
 
-    for suite, w in capacite_enseignants.suites_impossibles(sessions, groups, paires_ordonnees, weeks):
-        if len(suite) == 2:
-            model.add_forbidden_assignments([week_var[suite[0]], week_var[suite[1]]], [(w, w)])
+    for pivot, autres, w, k in capacite_enseignants.regles_d_ordre(
+        sessions, groups, paires_ordonnees, weeks, cours_avec_progression
+    ):
+        if k == 0 and len(autres) == 1:
+            model.add_forbidden_assignments([week_var[pivot], week_var[autres[0]]], [(w, w)])
         else:
-            model.add(sum(_dans(sid, w) for sid in suite) <= len(suite) - 1)
+            # Pivot présent : au plus k des autres. Pivot absent : aucune limite.
+            model.add(
+                sum(_dans(sid, w) for sid in autres) <= k + (len(autres) - k) * (1 - _dans(pivot, w))
+            )
 
     # -- Ordre pédagogique VU PAR L'ÉTUDIANT (CM promo <-> TD/TP sous-groupe) --
     # La boucle ci-dessus ne relie que les séances du même `group_id` brut ;
@@ -1689,6 +1720,18 @@ def assign_weeks(
             model.add(weighted == span * eval_clustering_weight)
             objective_terms.append(weighted)
 
+    if depart:
+        for s in sessions:
+            semaine = depart.get(s.id)
+            if semaine is None or not (0 <= semaine < weeks):
+                continue
+            model.add_hint(week_var[s.id], semaine)
+            if poids_stabilite > 0:
+                change = model.new_bool_var(f"change_{s.id}")
+                model.add(week_var[s.id] != semaine).only_enforce_if(change)
+                model.add(week_var[s.id] == semaine).only_enforce_if(change.Not())
+                objective_terms.append(change * poids_stabilite)
+
     if objective_terms:
         model.minimize(sum(objective_terms))
 
@@ -1696,7 +1739,12 @@ def assign_weeks(
     solver.parameters.max_time_in_seconds = time_limit_seconds
     solver.parameters.num_search_workers = num_workers or default_num_workers()
     solver.parameters.random_seed = random_seed
-    status = solver.solve(model)
+    if depart:
+        # Une reprise n'a pas à réoptimiser tout le semestre : elle s'arrête
+        # dès qu'elle ne progresse plus.
+        status = _resoudre_avec_arret(solver, model, ArretSansProgres(minimum_s=10.0, proportion=0.5))
+    else:
+        status = solver.solve(model)
     status_name = solver.status_name(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return WeekAssignmentResult(status=status_name)
@@ -2831,16 +2879,75 @@ def _cuts_from_failed_weeks(
 
         # Réduction : une seule cohorte suffit-elle à rendre la semaine
         # impossible ? Si oui, la coupe ne porte que sur ses séances.
-        coupe = [s.id for s in sess]
+        fautives = list(sess)
         for ids in cohorts.values():
             mine = [s for s in sess if ids.intersection(s.group_ids)]
             if len(mine) < 2 or len(mine) >= len(sess):
                 continue
             if _essai(mine, budget=5.0) == "INFEASIBLE":
-                coupe = [s.id for s in mine]
+                fautives = mine
                 break
-        cuts.append((w, coupe))
+
+        # Les séances qui se gênent VRAIMENT (01/12/2026). Sur les données
+        # réelles du pair, une semaine de 180 séances était impossible à cause
+        # de 2 à 4 d'entre elles (deux séances à ordonner sans créneau pour le
+        # faire, par exemple). Couper la cohorte entière (23 séances) laissait
+        # l'étage 2 en déplacer une au hasard et retomber sur le même conflit.
+        # On réduit donc à un noyau minimal, puis on cherche les autres noyaux
+        # de la même semaine, pour qu'une seule relance les règle tous.
+        echeance = time.monotonic() + BUDGET_NOYAUX_PAR_SEMAINE_S
+        reste = list(sess)
+        noyau = _noyau_minimal(fautives, _essai, echeance)
+        trouves = 0
+        while noyau:
+            cuts.append((w, [s.id for s in noyau]))
+            trouves += 1
+            if len(noyau) > NOYAU_MAX_POUR_CHERCHER_LES_SUIVANTS or time.monotonic() >= echeance:
+                break
+            pris = {s.id for s in noyau}
+            reste = [s for s in reste if s.id not in pris]
+            if len(reste) < 2 or _essai(reste, budget=5.0) != "INFEASIBLE":
+                break
+            noyau = _noyau_minimal(reste, _essai, echeance)
+        if not trouves:
+            cuts.append((w, [s.id for s in fautives]))
     return cuts
+
+
+# Temps passé, par semaine impossible, à isoler les séances qui se gênent.
+BUDGET_NOYAUX_PAR_SEMAINE_S = 45.0
+# Au-delà, le noyau est un problème de capacité (trop de séances d'une même
+# ressource) : retirer ses séances pour chercher un autre noyau n'apprend rien.
+NOYAU_MAX_POUR_CHERCHER_LES_SUIVANTS = 8
+
+
+def _noyau_minimal(
+    seances: list[SessionToPlace],
+    essai,
+    echeance: float,
+) -> list[SessionToPlace]:
+    """Réduit un ensemble de séances PROUVÉ impossible à un sous-ensemble
+    encore prouvé impossible, aussi petit que le temps le permet.
+
+    Retrait par moitiés, puis quarts… puis une à une. Un retrait n'est gardé
+    que si le reste est encore PROUVÉ impossible (`INFEASIBLE`, jamais
+    `UNKNOWN`) : le résultat est donc toujours une coupe valide, même si
+    l'échéance arrête la réduction en route.
+    """
+    noyau = list(seances)
+    pas = max(1, len(noyau) // 2)
+    while pas >= 1:
+        i = 0
+        while i < len(noyau):
+            if time.monotonic() >= echeance:
+                return noyau
+            candidat = noyau[:i] + noyau[i + pas :]
+            if len(candidat) >= 2 and essai(candidat, budget=3.0) == "INFEASIBLE":
+                noyau = candidat
+            else:
+                i += pas
+        pas //= 2
+    return noyau
 
 
 def _tag_scheduled_sae(
@@ -2953,7 +3060,7 @@ def solve_decomposed(
     # Benders logiques, cf. `_cuts_from_failed_weeks`). 0 = comportement
     # d'avant le 26/08/2026 : l'étage 2 décide une fois, sans jamais apprendre
     # de ses échecs.
-    benders_rounds: int = 3,
+    benders_rounds: int = 6,
     # Salles uniques à ne pas surcharger (`solver/salles_rares.py`). None =
     # le calcul ignore les salles, comme avant le 30/11/2026.
     salles_rares: object | None = None,
@@ -3350,6 +3457,7 @@ def solve_decomposed(
             cap_exceptions=cap_exceptions, physical_margin=physical_margin,
             spread_weight=spread_weight, forbidden_combinations=coupes,
             planning_event_blocked=planning_event_blocked,
+            depart=dict(week_by_session), poids_stabilite=POIDS_STABILITE_REPRISE,
         )
         if relance.status not in ("OPTIMAL", "FEASIBLE"):
             break  # les coupes rendent l'étage 2 infaisable : on garde l'existant

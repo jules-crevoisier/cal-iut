@@ -240,3 +240,43 @@ def test_un_tour_qui_gagne_laisse_sa_chance_au_suivant(monkeypatch):
         ],
     )
     assert relances == 2
+
+
+# ── Les séances qui se gênent vraiment ────────────────────────────────
+
+
+def test_le_noyau_minimal_isole_les_seances_qui_se_genent():
+    """Une semaine de 40 séances impossible à cause de deux d'entre elles :
+    la coupe rendue à l'étape 2 ne contient que ces deux-là."""
+    from cal_iut.solver.decomposed import _noyau_minimal
+
+    seances = _seances(40)
+    fautives = {"s7", "s31"}
+
+    def essai(sous_ensemble, budget=0.0):
+        return "INFEASIBLE" if fautives <= {s.id for s in sous_ensemble} else "FEASIBLE"
+
+    noyau = _noyau_minimal(seances, essai, echeance=time.monotonic() + 60)
+    assert {s.id for s in noyau} == fautives
+
+
+def test_le_noyau_reste_une_coupe_valide_quand_le_temps_manque():
+    """Échéance dépassée : la réduction s'arrête, mais ce qui est rendu est
+    toujours un ensemble prouvé impossible (ici, l'ensemble de départ)."""
+    from cal_iut.solver.decomposed import _noyau_minimal
+
+    seances = _seances(10)
+    noyau = _noyau_minimal(seances, lambda s, budget=0.0: "INFEASIBLE", echeance=time.monotonic() - 1)
+    assert noyau == seances
+
+
+def test_une_semaine_sans_reponse_ne_reduit_pas_le_noyau():
+    """`UNKNOWN` ne prouve rien : un retrait qui mène à `UNKNOWN` est refusé."""
+    from cal_iut.solver.decomposed import _noyau_minimal
+
+    seances = _seances(8)
+
+    def essai(sous_ensemble, budget=0.0):
+        return "INFEASIBLE" if len(sous_ensemble) == 8 else "UNKNOWN"
+
+    assert _noyau_minimal(seances, essai, echeance=time.monotonic() + 60) == seances
