@@ -779,3 +779,71 @@ def add_course_grouping_penalties(
                 penalties.append(pen)
 
     return penalties
+
+
+def add_journee_a_une_seance_penalties(
+    model: cp_model.CpModel,
+    sessions: list[SessionToPlace],
+    session_starts: dict[str, cp_model.IntVar],
+    weeks: int,
+    weight: int,
+    enseignants: set[str] | None = None,
+) -> list[cp_model.LinearExpr]:
+    """
+    Pénalise chaque journée où un enseignant ne vient que pour un seul
+    créneau d'1 h 30.
+
+    Retour de relecture du semestre pair 2027 (01/12/2026) : un enseignant
+    « vient plusieurs jours pour juste 1 h 30 », il faudrait « au minimum 3 h
+    de séance sur une journée ». Une journée compte par ses créneaux, pas par
+    ses séances : une séance double de 3 h n'est pas pénalisée.
+
+    `enseignants` : les seuls concernés ; `None` : tous. Un enseignant dont
+    toutes les séances du modèle tiennent en un créneau n'a pas d'autre
+    choix : il est laissé de côté, c'est à la répartition par semaine de
+    l'éviter.
+    """
+    if weight <= 0:
+        return []
+    par_enseignant: dict[str, list[SessionToPlace]] = {}
+    for s in sessions:
+        if s.id not in session_starts:
+            continue
+        for code in s.teacher_codes:
+            if enseignants is None or code in enseignants:
+                par_enseignant.setdefault(code, []).append(s)
+    concernes = {
+        code: liste for code, liste in par_enseignant.items()
+        if sum(max(1, s.duration_slots) for s in liste) >= 2
+    }
+    if not concernes:
+        return []
+
+    jours = weeks * DAYS_PER_WEEK
+    # Le jour de chaque séance, une fois pour tous ses enseignants.
+    ce_jour: dict[str, list[cp_model.IntVar]] = {}
+    for liste in concernes.values():
+        for s in liste:
+            if s.id in ce_jour:
+                continue
+            drapeaux = [model.new_bool_var(f"jour_{s.id}_{j}") for j in range(jours)]
+            model.add_exactly_one(drapeaux)
+            debut = session_starts[s.id]
+            for j, drapeau in enumerate(drapeaux):
+                model.add(debut >= j * SLOTS_PER_DAY).only_enforce_if(drapeau)
+                model.add(debut < (j + 1) * SLOTS_PER_DAY).only_enforce_if(drapeau)
+            ce_jour[s.id] = drapeaux
+
+    penalites: list[cp_model.LinearExpr] = []
+    for code in sorted(concernes):
+        liste = concernes[code]
+        for j in range(jours):
+            creneaux = sum(max(1, s.duration_slots) * ce_jour[s.id][j] for s in liste)
+            absent = model.new_bool_var(f"absent_{code}_{j}")
+            plusieurs = model.new_bool_var(f"plusieurs_{code}_{j}")
+            seule = model.new_bool_var(f"seule_{code}_{j}")
+            model.add_exactly_one([absent, plusieurs, seule])
+            model.add(creneaux == 0).only_enforce_if(absent)
+            model.add(creneaux >= 2).only_enforce_if(plusieurs)
+            penalites.append(seule * weight)
+    return penalites

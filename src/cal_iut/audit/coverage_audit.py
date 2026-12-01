@@ -53,7 +53,7 @@ REGLES: tuple[Regle, ...] = (
           "SolverConfig.enforce_thursday_pac_lock", "thursday_pac"),
     Regle("sae_sanctuarisation", "Jour de SAE = pas de cours classique ce jour",
           "contraintes/09_dates_sae.json", "sae_sanctuarization"),
-    Regle("semaine_integration", "Semaine d'intégration sans cours classique (FI)",
+    Regle("semaine_integration", "Pas de cours avant la première semaine de cours (FI)",
           "constraints.add_s1_integration_week_lock", "s1_integration_lock"),
     Regle("ordre_pedagogique", "Ordre des séances au sein d'un même groupe",
           "progression.json", "pedagogical_order"),
@@ -215,9 +215,9 @@ def audit_solver_paths(report: AuditReport, project_root: Path) -> None:
         "add_duration_domain_constraints": "add_duration_domain_constraints",
         "add_planning_event_block_constraints": "add_planning_event_block_constraints",
         "add_course_min_week_constraints": "load_course_min_week_rules",
-        # Ré-implémenté en ligne dans `assign_weeks` (`week_var[s.id] != 0`)
-        # plutôt qu'appelé : le marqueur cible ce code-là.
-        "add_s1_integration_week_lock": "!= 0",
+        # Ré-implémenté en ligne dans `assign_weeks` (`week_var[s.id] >=
+        # fi_min_week`) plutôt qu'appelé : le marqueur cible ce code-là.
+        "add_s1_integration_week_lock": ">= fi_min_week",
         "add_sae_sanctuarization_constraints": "_apply_sae_sanctuarization_for_week",
         "add_weekly_hour_cap_constraints": "fi_cap_slots",
         "add_ordonnancement_constraints": "ordonnancement_weight",

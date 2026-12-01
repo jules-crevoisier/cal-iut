@@ -728,34 +728,33 @@ def add_s1_integration_week_lock(
     model: cp_model.CpModel,
     sessions: list[SessionToPlace],
     session_starts: dict[str, cp_model.IntVar],
+    premiere_semaine: int = 1,
 ) -> None:
     """
-    Semaine d'intégration (semaine-index 0 du solveur = "semaine 2" côté
-    département, 31 août-4 sept. 2026) : aucun cours classique ni SAE,
-    uniquement de l'accueil administratif. Le vrai démarrage des
-    enseignements est le lundi 7 septembre 2026 (semaine-index 1 = "semaine
-    3" département).
+    Aucun cours des étudiants en formation initiale avant `premiere_semaine`
+    (numéro du calcul, 0 = première semaine du semestre).
 
-    Généralisé le 11/08/2026 (retour utilisateur : « définir une règle pour
-    tous les FI : les cours commencent à la Semaine 3 ») à TOUS les parcours
-    FI, pas seulement BUT1/S1 — jusque-là scopé à `semestre == "S1"`
-    uniquement, ce qui laissait BUT2-DEV-FI/BUT3-DEV-FI placer des cours dès
-    la semaine-index 0 alors que leur propre rentrée (2 septembre, cf.
-    `contraintes/10_dates_fixes.json`) tombe dans cette même semaine — le
-    même tampon d'une semaine que BUT1, pas seulement l'instant exact de
-    leur rentrée (repli plus étroit réservé aux parcours FC, cf.
-    `planning_event_blocked_slots_by_parcours`, dont les dates de rentrée
-    sont trop étalées pour une règle "semaine 3" uniforme). S1/S3/S5
-    démarrent tous la même semaine calendaire (cf. `SEMESTRE_GROUPS`), donc
-    semaine-index 0 désigne la MÊME semaine réelle pour les trois.
+    En septembre, la semaine 0 est la semaine d'accueil (31 août-4 sept.
+    2026) : uniquement de l'accueil administratif, les cours commencent le
+    lundi suivant. Règle étendue le 11/08/2026 à TOUS les parcours en
+    formation initiale, pas seulement au S1 (retour utilisateur : « les cours
+    commencent à la Semaine 3 »).
+
+    En février il n'y a pas d'accueil : la valeur vient de
+    `solver/premiere_semaine.py`, par groupe de semestres, et vaut 0 pour le
+    semestre pair sans réglage. Jusqu'au 01/12/2026 la semaine 0 était fermée
+    pour les deux semestres, ce qui privait le pair de sa première semaine.
+
+    Les alternants ne sont pas concernés : leurs rentrées sont trop étalées
+    pour une règle uniforme (cf. `planning_event_blocked_slots_by_parcours`).
     """
-    slots_per_week = DAYS_PER_WEEK * SLOTS_PER_DAY
+    fermes = max(0, premiere_semaine) * DAYS_PER_WEEK * SLOTS_PER_DAY
+    if not fermes:
+        return
     for session in sessions:
         if "FC" in session.parcours:
             continue
-        start = session_starts[session.id]
-        for t in range(slots_per_week):
-            model.add(start != t)
+        model.add(session_starts[session.id] >= fermes)
 
 
 def add_course_min_week_constraints(
