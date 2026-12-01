@@ -23,7 +23,7 @@ recalibre tout seul quand l'équipe avance.
 CE QUI N'EST PAS FILTRÉ. Un `update` ou un `delete` porte un `event_id` :
 l'événement EXISTE déjà dans Celcat, donc la semaine y est posée par
 construction. Les différer reviendrait à ne plus jamais corriger une heure
-fausse — exactement le signalement de Régis Huez cette semaine.
+fausse — exactement le signalement de Ines Joly cette semaine.
 
 LE PIÈGE. Le cycle est BORNÉ (`limite`) et prend les premiers jobs de la
 file. Si les différés y restent en tête, chaque cycle reprend les mêmes et
@@ -308,7 +308,7 @@ def test_une_correction_n_est_jamais_differee(
 ) -> None:
     """Un `event_id` prouve que l'évènement existe dans Celcat, donc que la
     semaine y est posée. Différer une correction, ce serait laisser une heure
-    fausse en ligne — le signalement de Régis Huez, précisément."""
+    fausse en ligne — le signalement de Ines Joly, précisément."""
     from cal_iut.celcat.file_attente import enfiler
     from cal_iut.celcat.nuit import drainer_file_immediate
 

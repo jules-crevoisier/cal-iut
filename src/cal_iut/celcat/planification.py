@@ -195,7 +195,7 @@ def contexte(state: Any) -> ContexteComparaison:
     « en trop » (constaté en production le 08/09/2026).
 
     Le TYPE de séance sert à comparer la catégorie d'évènement Celcat —
-    signalement de David Annebicque : « les TD sont aléatoirement indiqués en
+    signalement de DAN : « les TD sont aléatoirement indiqués en
     TD ou en CM ». Il vient de la séance lui aussi ; le déduire du
     `session_id` marcherait aujourd'hui et casserait au premier identifiant
     nommé autrement.

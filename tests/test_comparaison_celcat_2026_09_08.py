@@ -15,7 +15,7 @@ elle enverrait corriger des séances qui vont bien.
 QUATRE VERDICTS, parce que trois ne suffisent pas. « Présent des deux
 côtés » ne dit rien : c'est justement quand la séance existe de part et
 d'autre MAIS à des endroits différents qu'il faut agir — le cas du CM de
-Régis Huez, déplacé à 15h30 dans cal-iut et resté à 14h dans Celcat pendant
+Ines Joly, déplacé à 15h30 dans cal-iut et resté à 14h dans Celcat pendant
 des jours sans que rien ne le signale.
 
     identique        les deux concordent, rien à faire

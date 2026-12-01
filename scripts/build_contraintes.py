@@ -45,7 +45,7 @@ _DATE_RE = re.compile(
 )
 
 # Date NUMÉRIQUE ("23/09/26", "7/10/2026") : apparue dans le CSV CONTRAINTES
-# ENSEIGNANTS le 25/08/2026 (Valérie Mariot). Sans ce format, `_tokenize` ne
+# ENSEIGNANTS le 25/08/2026 (VMA). Sans ce format, `_tokenize` ne
 # voyait plus qu'un nom de jour et produisait un token RÉCURRENT
 # ("tous les mercredis") au lieu de deux dates isolées — bug réel : VMA se
 # retrouvait indisponible tous les mercredis de l'année universitaire.
@@ -565,7 +565,7 @@ def _parse_teachers(text: str) -> list[str]:
     "SLO" collé à "ARIANE" ne commence à aucune frontière de mot — Sébastien
     Loizon disparaissait donc silencieusement des enseignants de cette SAE et
     n'était jamais compté comme référent indisponible ces jours-là. Bug réel
-    trouvé le 25/08/2026 en implémentant le plan d'Ariane Loizon, qui lui
+    trouvé le 25/08/2026 en implémentant le plan d'ALO, qui lui
     confie 9 séances. Le deux-points suffit à ancrer la recherche : le
     trigramme est toujours les 3 majuscules qui le précèdent immédiatement.
     """
@@ -923,11 +923,11 @@ Arbitrages utilisateur du 25/08/2026 (mise à jour des sources) :
     événements bloquants (`_CANCELLED_FIXED_EVENTS`), le créneau redevient
     plaçable. Le CSV source n'a pas été édité (une réexportation de la feuille
     Google l'écraserait).
-13. WS501D : le plan enseignant d'Ariane Loizon est désormais APPLIQUÉ
+13. WS501D : le plan enseignant d'ALO est désormais APPLIQUÉ
     (annule et remplace l'arbitrage n°8), cf. `data/config/sae_teacher_phases.yaml`.
     Les 9 séances de Sébastien Loizon, demandées « entre le 26 et le 30
     octobre », tombaient dans la pause pédagogique de la Toussaint (IUT fermé).
-    Ariane Loizon a confirmé le 26/08/2026 qu'il s'agissait de la semaine
+    ALO a confirmé le 26/08/2026 qu'il s'agissait de la semaine
     PRÉCÉDENTE : du 19 au 23 octobre 2026.
 14. VMA : "mercredi 23/09/26 - mercredi 7/10/26" sont deux DATES isolées, pas
     une indisponibilité récurrente le mercredi (format numérique désormais

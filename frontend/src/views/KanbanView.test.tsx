@@ -289,16 +289,16 @@ describe("KanbanView", () => {
   // tâches sur l'interface »), le même que dans le rapport copié.
   it("shows the task number on each card and finds a card by #number", async () => {
     stubFetch([
-      tache({ id: 7, titre: "Valérie Mariot dans Celcat" }),
+      tache({ id: 7, titre: "Hugo Imbert dans Celcat" }),
       tache({ id: 17, titre: "Vacances hachurées" }),
     ]);
     render(<KanbanView payload={payload} role="edit" setRoute={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText("Valérie Mariot dans Celcat")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Hugo Imbert dans Celcat")).toBeInTheDocument());
     expect(screen.getByLabelText("Tâche numéro 7")).toHaveTextContent("#7");
     expect(screen.getByLabelText("Tâche numéro 17")).toHaveTextContent("#17");
 
     fireEvent.change(screen.getByLabelText("Filtrer les tâches"), { target: { value: "#7" } });
-    expect(screen.getByText("Valérie Mariot dans Celcat")).toBeInTheDocument();
+    expect(screen.getByText("Hugo Imbert dans Celcat")).toBeInTheDocument();
     expect(screen.queryByText("Vacances hachurées")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Filtrer les tâches"), { target: { value: "" } });

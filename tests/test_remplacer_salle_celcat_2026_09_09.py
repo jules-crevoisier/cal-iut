@@ -1,6 +1,6 @@
 """Changer de salle RETIRE l'ancienne — la convention, éprouvée en direct.
 
-Signalement de Kyllian Bresson, 08/09/2026 : « Thomas Castellengo est sur
+Signalement de Kyllian Bresson, 08/09/2026 : « Zoe Albert est sur
 deux salles », avec la manip d'interface correspondante — glisser une salle
 l'AJOUTE, il faut maintenir Maj pour qu'elle remplace.
 

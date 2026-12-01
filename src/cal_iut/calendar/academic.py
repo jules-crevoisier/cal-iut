@@ -200,7 +200,7 @@ class AcademicCalendar:
 
 
 # Date NUMÉRIQUE française ("23/09/26", "7/10/2026") — présente dans le CSV
-# CONTRAINTES ENSEIGNANTS depuis la mise à jour du 25/08/2026 (Valérie Mariot :
+# CONTRAINTES ENSEIGNANTS depuis la mise à jour du 25/08/2026 (VMA :
 # "mercredi 23/09/26 toute la journée - mercredi 7/10/26"). Sans ce format, le
 # fragment ne livrait que son nom de jour et était lu comme une indisponibilité
 # RÉCURRENTE ("tous les mercredis de l'année") au lieu de deux dates isolées —

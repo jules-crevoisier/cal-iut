@@ -150,7 +150,7 @@ def test_les_corrections_de_marc_nino_sont_declarees() -> None:
 
 def test_les_journees_sae_finales_correspondent_a_ses_disponibilites() -> None:
     """Le contrôle qui compte : après correction, CHAQUE journée de SAE doit
-    tomber un jour où Marc Nino est disponible. C'est le décalage entre ces
+    tomber un jour où Quentin Rivet est disponible. C'est le décalage entre ces
     deux listes qui a causé le problème."""
     from cal_iut.ingestion.constraints_loader import load_all_constraints
     from cal_iut.ingestion.planning_loader import load_mmi_planning_for_semestres

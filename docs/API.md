@@ -520,14 +520,14 @@ Ces occupations sont des contraintes pour le générateur et un conflit au place
 {"releve_le": "2026-10-01T06:00:12+00:00", "age_secondes": 3600.0, "perime": false,
  "fraicheur_heures": 6.0, "strict": false, "erreur": null, "total": 1,
  "occupations": [
-   {"type": "enseignant", "ressource": "AFR", "libelle": "Anthony Froli", "date": "2026-10-05",
+   {"type": "enseignant", "ressource": "AFR", "libelle": "AFR", "date": "2026-10-05",
     "debut": "10:00", "fin": "12:30", "semaine": 5, "numero_semaine": 41, "jour": 0, "jour_nom": "lundi",
     "creneaux": [1, 2], "departement": "TC", "categorie": "[CM]", "intitule": "Marketing digital",
     "event_id": 1950001}],
  "conflits": [
    {"seance_id": "WR101-S1-TD-3", "cours_code": "WR101", "semaine": 5, "jour": 0, "creneau": 1,
     "type": "enseignant", "ressource": "AFR",
-    "message": "Enseignant indisponible — Anthony Froli est déjà programmé dans le département TC sur ce créneau (lundi 05/10, 10h00–12h30, Celcat)."}]}
+    "message": "Enseignant indisponible — AFR est déjà programmé dans le département TC sur ce créneau (lundi 05/10, 10h00–12h30, Celcat)."}]}
 ```
 
 - `debut`/`fin` : heures **réelles** dans Celcat ; `creneaux` : nos créneaux qu'elles chevauchent (0 = 08:00 … 5 = 17:00).

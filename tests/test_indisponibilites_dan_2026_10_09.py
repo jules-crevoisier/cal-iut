@@ -1,4 +1,4 @@
-"""Nouvelles indisponibilités de David Annebicque (DAN), tâche #13.
+"""Nouvelles indisponibilités de Bruno Chevalier (DAN), tâche #13.
 
 Demande du 06/10/2026 (Kyllian Bresson) : ajouter, SANS rien retirer de ses
 contraintes existantes :

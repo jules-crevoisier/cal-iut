@@ -60,7 +60,7 @@ interface SessionGridProps {
    *  Une LISTE est acceptée : un enseignant n'a pas UN parcours, il en a
    *  autant que de cours qu'il donne. `EnseignantView` l'appelait sans rien,
    *  si bien que le filtre ne s'appliquait jamais et que chacun voyait les
-   *  rentrées de tous les parcours (signalé par Romain Delon le
+   *  rentrées de tous les parcours (signalé par RDE le
    *  09/09/2026). */
   parcours?: string | string[];
   showPac?: boolean;

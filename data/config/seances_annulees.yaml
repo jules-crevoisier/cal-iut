@@ -25,7 +25,7 @@ annulees:
   # avait deux séances de 3h puis ce reliquat isolé de 1h30, plusieurs
   # semaines plus tard.
   #
-  # Martial Martin, 29/08/2026 : « la dernière 1,5h de TD éparpillée le 25
+  # MMA, 29/08/2026 : « la dernière 1,5h de TD éparpillée le 25
   # janvier pour AB, le 18 novembre pour CD, le 4 novembre pour EF, le 7
   # octobre pour GH ; le mieux est de les supprimer, je ne vais pas pouvoir
   # en faire quelque chose. »
@@ -36,25 +36,25 @@ annulees:
   # plutôt que par la date, pour éviter de supprimer la mauvaise.
   - session_id: WR104-S1-TD-3-but1-td-ab
     motif: "Reliquat isolé de 1h30 (mer. 27/01/2027), inexploitable pédagogiquement"
-    demande_par: "Martial Martin"
+    demande_par: "MMA"
     le: "2026-08-29"
 
   - session_id: WR104-S1-TD-3-but1-td-cd
     motif: "Reliquat isolé de 1h30 (mer. 18/11/2026), inexploitable pédagogiquement"
-    demande_par: "Martial Martin"
+    demande_par: "MMA"
     le: "2026-08-29"
 
   - session_id: WR104-S1-TD-3-but1-td-ef
     motif: "Reliquat isolé de 1h30 (mer. 04/11/2026), inexploitable pédagogiquement"
-    demande_par: "Martial Martin"
+    demande_par: "MMA"
     le: "2026-08-29"
 
   - session_id: WR104-S1-TD-3-but1-td-gh
     motif: "Reliquat isolé de 1h30 (mer. 07/10/2026), inexploitable pédagogiquement"
-    demande_par: "Martial Martin"
+    demande_par: "MMA"
     le: "2026-08-29"
 
-  # Journée du 16/09/2026 : Martial Martin y avait 6h de CM d'affilée (CM-2 à
+  # Journée du 16/09/2026 : MMA y avait 6h de CM d'affilée (CM-2 à
   # CM-5), plus un TD de 3h. « Physiquement, je ne peux pas y arriver et je
   # pense que les étudiants ne suivront rien. Peux-tu conserver seulement un
   # créneau de 3h en continu [...] récupérer 3h plus tard quand tu peux, ou
@@ -74,13 +74,13 @@ annulees:
   # WR119 4=4, WR103 3=3). WR104 en déclare 5 ; il en reste 3. Le déficit de
   # DEUX séances est donc réel et assumé, pas un effet de bord.
   #
-  # Les deux autres options de Martial Martin étaient impossibles : sur tout
+  # Les deux autres options de MMA étaient impossibles : sur tout
   # le semestre, CM-4 et CM-5 n'ont que quatre créneaux valides — deux avant
   # le CM-1 (à contresens du contenu) et deux le 16/09, précisément la
   # journée qu'il demandait d'alléger.
   - session_id: WR104-S1-CM-5
     motif: "16/09 : 6h de CM d'affilée ramenées à 3h ; CM-4 reporté au 11/11, CM-5 sans créneau valide"
-    demande_par: "Martial Martin"
+    demande_par: "MMA"
     le: "2026-08-29"
 
   # CM-4 : je l'avais reporté au mercredi 11 novembre 2026 — un JOUR FÉRIÉ
@@ -102,7 +102,7 @@ annulees:
   # suffit de retirer cette entrée pour que la séance revienne.
   - session_id: WR104-S1-CM-4
     motif: "16/09 allégé : aucun créneau valide hors du 16/09 lui-même (ordre pédagogique + indisponibilités MMA)"
-    demande_par: "Martial Martin"
+    demande_par: "MMA"
     le: "2026-08-30"
 
   # Justine Hussenet (JHU), relais Kyllian Bresson, 31/08/2026 14h06 : « Ne

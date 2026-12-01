@@ -17,7 +17,7 @@ from dataclasses import dataclass
 # `scripts/auditer_categories_celcat.py` (catalogue udlResources complet).
 # Tant qu'ils manquaient, le filet était ASYMÉTRIQUE : il refusait un CM mal
 # catégorisé mais laissait passer un TD portant l'identifiant du CM — la
-# forme exacte du symptôme signalé par David Annebicque (« les TD sont
+# forme exacte du symptôme signalé par DAN (« les TD sont
 # aléatoirement indiqués en TD ou en CM »). Ne pas confondre avec les
 # variantes voisines du même catalogue, qui ont leurs propres identifiants
 # et ne doivent jamais être choisies à la place : [CM Capacite] 429,

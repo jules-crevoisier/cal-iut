@@ -1997,7 +1997,7 @@ _EXEMPLE_OCCUPATIONS = {
     "releve_le": "2026-10-01T06:00:12+00:00", "age_secondes": 3600.0, "perime": False, "fraicheur_heures": 6.0,
     "strict": False, "erreur": None, "total": 1,
     "occupations": [
-        {"type": "enseignant", "ressource": "AFR", "libelle": "Anthony Froli", "date": "2026-10-05",
+        {"type": "enseignant", "ressource": "AFR", "libelle": "AFR", "date": "2026-10-05",
          "debut": "10:00", "fin": "12:30", "semaine": 5, "numero_semaine": 41, "jour": 0, "jour_nom": "lundi",
          "creneaux": [1, 2], "departement": "TC", "categorie": "[CM]", "intitule": "Marketing digital",
          "event_id": 1950001},
@@ -2035,7 +2035,7 @@ _EXEMPLE_MANQUES = {
          "champ": "code_celcat", "champ_libelle": "Correspondance Celcat", "gravite": "bloque_celcat",
          "usage": "36 séances placées", "nb_seances": 36, "role_requis": "admin",
          "ou_completer": "Écran Celcat, ou ici pour un administrateur.", "ecran": {"vue": "celcat"}},
-        {"id": "enseignant:MNI:email", "famille": "enseignant", "cle": "MNI", "libelle": "Marc Nino",
+        {"id": "enseignant:MNI:email", "famille": "enseignant", "cle": "MNI", "libelle": "MNI",
          "champ": "email", "champ_libelle": "Adresse mail", "gravite": "bloque_envoi_liens",
          "usage": "4 séances placées", "nb_seances": 4, "role_requis": "edit",
          "ou_completer": "Annuaire des enseignants, fiche de l'enseignant ou « À traiter ».",

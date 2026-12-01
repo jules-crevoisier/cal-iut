@@ -2,7 +2,7 @@
 
 `cal-iut celcat-essai-regle --cours WR100BU` ou `--type PTUT` (docs/CELCAT.md
 § 5 ; alias historique : `celcat-essai-sans-module`). Deux demandes de
-Kyllian Bresson (01/10/2026) : la visite de la BU de Valérie Mariot part en
+Kyllian Bresson (01/10/2026) : la visite de la BU de VMA part en
 « TD0 » sans matière ; toute séance PTUT part en « Projet », avec le module
 du cours s'il est connu. Rien de cela n'a pu être essayé depuis
 l'environnement de développement (pas de VPN de l'université) : cette

@@ -493,7 +493,7 @@ La liste des arbitrages est aussi dans [`contraintes/00_INDEX.md`](../contrainte
 Une entrée par enseignant de la feuille officielle. Extrait réel :
 
 ```json
-{"nom_complet": "Thomas Pavie", "trigramme": "TPA",
+{"nom_complet": "TPA", "trigramme": "TPA",
  "indisponibilites_raw": "vendredi après-midi",
  "indisponibilites_tokens": [{"raw": "vendredi après-midi", "type": "recurrent_hebdomadaire",
                               "jour": "vendredi", "moment": "apres_midi"}],
@@ -1007,7 +1007,7 @@ corrections:
     ajouter: ["2026-09-24", "2026-09-25", "2026-11-04"]
     retirer: ["2026-11-23", "2026-11-24", "2026-11-25"]
     motif: "Journées alignées sur les disponibilités du vacataire"
-    demande_par: "Marc Nino, via Kyllian Bresson"
+    demande_par: "MNI, via Kyllian Bresson"
     le: "2026-08-30"
 ```
 

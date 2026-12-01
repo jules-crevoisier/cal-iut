@@ -1,4 +1,4 @@
-"""Disponibilités réelles de Barthélémy Tomasina, redonnées le 31/08/2026.
+"""Disponibilités réelles de Gaelle Hamel, redonnées le 31/08/2026.
 
 Le questionnaire source portait une ligne mal formée — « mardi après-midi -
 mardi » — que le parseur lit comme DEUX indisponibilités distinctes, la

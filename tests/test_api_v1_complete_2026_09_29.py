@@ -410,9 +410,9 @@ def test_charges_enseignants_comme_le_frontend() -> None:
 def test_non_placees_d_un_enseignant_ramenees_au_code() -> None:
     """Écart volontaire documenté : les non placées portent des NOMS."""
     payload = _payload(
-        teacherLabels={"MRI": "MARINE RIGUET"},
+        teacherLabels={"MRI": "CAMILLE DUMAS"},
         seancesNonPlacees=[{"id": "n", "code": "WR1", "nom": "", "type": "TD", "parcours": "", "groupes": [],
-                            "profs": ["Marine Riguet"]}],
+                            "profs": ["Camille Dumas"]}],
     )
     assert v1_vues.charges_enseignants(payload, None)[0]["nb_non_placees"] == 1
 

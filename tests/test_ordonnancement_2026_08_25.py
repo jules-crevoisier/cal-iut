@@ -274,7 +274,7 @@ def test_wra507d_must_end_in_january():
 
 
 # --------------------------------------------------------------------------
-# WS501D : phases enseignants d'Ariane Loizon
+# WS501D : phases enseignants d'William Yvon
 # --------------------------------------------------------------------------
 
 
@@ -286,7 +286,7 @@ def test_ws501d_phases_cover_the_three_teachers():
 def test_slo_phase_avoids_the_toussaint_closure():
     """« entre le 26 et le 30 octobre » = IUT fermé.
 
-    Ariane Loizon a confirmé le 26/08/2026 (via Kyllian Bresson) qu'il
+    William Yvon a confirmé le 26/08/2026 (via Kyllian Bresson) qu'il
     s'agissait de la semaine PRÉCÉDENTE, du 19 au 23 octobre. Le test vérifie
     l'INVARIANT qui avait fait remonter la contradiction — une phase ne doit
     contenir aucun jour de fermeture — et non la date elle-même, pour rester

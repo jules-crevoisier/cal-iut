@@ -22,7 +22,7 @@ class RoomType(StrEnum):
     TD_DESIGN = "td_design"  # H.009 — évier/peinture, priorité ALO/GLE
     TP_MAC = "tp_mac"  # H.016 — 6 postes Apple, pas de fenêtres, dernier recours
     STUDIO_AV = "studio_av"  # H.017 (+H.022 fantôme) — audiovisuel/duos synchronisés
-    TP_ANGLAIS = "tp_anglais"  # H.103 — salle attitrée Thomas Pavie, tous parcours
+    TP_ANGLAIS = "tp_anglais"  # H.103 — salle attitrée TPA, tous parcours
     TP_VR_RESEAUX = "tp_vr_reseaux"  # H.205 — baie serveurs, VR, débordement H.201/203
     RESERVE = "reserve"  # H.001 — exclue des cours (usage BDE)
     EVALUATION = "evaluation"  # A.018 — salle d'évaluation dédiée, toute séance is_eval
@@ -168,7 +168,7 @@ class TeacherDateSlotRule(BaseModel):
     « ce jeudi-là, de 9h30 à 12h30 ».
 
     Cas fondateur : la pré-rentrée BUT2 FC alternants du jeudi 3 septembre 2026,
-    9h30-12h30, où Florent Libbrecht et Anthony Froli doivent être présents
+    9h30-12h30, où FLI et AFR doivent être présents
     (demande de Kyllian Bresson). Bloquer leur journée entière les priverait de
     l'après-midi sans raison ; ne rien bloquer les laisserait programmables
     devant une autre promotion à cette heure-là — un blocage de parcours ne
@@ -184,7 +184,7 @@ class TeacherDateSlotRule(BaseModel):
     # NON forçable au placement manuel (22/09/2026). Une indisponibilité
     # enseignant se force depuis le 03/09/2026 (« des fois ils acceptent de
     # faire cours quand même ») ; celle-ci, non : demande explicite d'une
-    # « contrainte forte » que l'interface doit refuser, pour Romain Delon.
+    # « contrainte forte » que l'interface doit refuser, pour RDE.
     # Le solveur, lui, traite déjà toute règle datée comme dure.
     stricte: bool = False
 
@@ -216,7 +216,7 @@ class TeacherAvailability(BaseModel):
     # seulement lundi/mardi/mercredi) restait plaçable les 5 jours.
     allowed_slots: list[tuple[int, int]] = Field(default_factory=list)
     # Liste blanche DURE de dates ISO : l'enseignant n'est plaçable QUE ces
-    # jours-là de toute l'année (cas des vacataires, ex. Marc Nino et ses 10
+    # jours-là de toute l'année (cas des vacataires, ex. MNI et ses 10
     # dates). Vide = aucune restriction de ce type.
     allowed_dates: list[str] = Field(default_factory=list)
     # Indisponibilités à une date ET un horaire précis (cf.
@@ -348,7 +348,7 @@ class SessionDateWindowRule(BaseModel):
     """
     Fenêtre de dates CIVILES imposée à certaines séances d'un cours, ciblées
     par leur numéro d'ordre pédagogique — ex. WR100BU (« Jeu de piste BU »,
-    Valérie Mariot) : le TD n°1 est la visite à la BU, à faire entre le 1er et
+    VMA) : le TD n°1 est la visite à la BU, à faire entre le 1er et
     le 15 septembre 2026 ; les TD n°2 et 3 (salle informatique) entre la 3e
     semaine de septembre et le 15 octobre.
 
@@ -371,7 +371,7 @@ class SessionDateWindowRule(BaseModel):
     end_date: str | None = None  # ISO, borne incluse
     # Liste EXPLICITE de dates ISO admissibles, au lieu (ou en plus) d'une
     # plage continue. Nécessaire quand les jours autorisés sont épars et non
-    # déductibles d'un intervalle — cas de la séance WRA505C que Ariane Loizon
+    # déductibles d'un intervalle — cas de la séance WRA505C que ALO
     # veut animer EN MÊME TEMPS qu'une séance WS501D de Fabrice Meuzeret : les
     # jours possibles sont les jours de SAE WS501D qui sont aussi des jours de
     # présence IUT des alternants BUT3-CREACOM-FC, soit 6 dates isolées
@@ -389,11 +389,11 @@ class TeacherDistributionRule(BaseModel):
     enseignant prend un bloc CONTIGU : sur un module 17/17, le premier assure
     les 17 premières séances, le second les 17 dernières. C'est le bon modèle
     quand deux enseignants se relaient sur des parties distinctes du programme
-    (WRA505C : Ariane Loizon au début, Anthony Froli à la fin).
+    (WRA505C : ALO au début, AFR à la fin).
 
     `alterne` fait tourner les enseignants séance après séance (A, B, A, B…)
     tout en respectant EXACTEMENT le volume de chacun : demandé le 25/08/2026
-    pour WRA507D, où Jules Sabater vient de rejoindre Barthélémy Tomasina.
+    pour WRA507D, où Jules Sabater vient de rejoindre BTO.
     Effet secondaire utile : un enseignant à disponibilité étroite (BTO n'est
     là que le mercredi et le jeudi matin) n'a plus à caser un bloc de 17
     séances consécutives dans une demi-période, mais une séance sur deux sur
@@ -422,7 +422,7 @@ class SaeTeacherPhase(BaseModel):
     Par défaut, tout enseignant listé sur une SAE est considéré indisponible
     sur TOUS les jours de cette SAE (`sae_supervisor_dates_by_teacher`). Sur une
     SAE longue où les enseignants se relaient, cette approximation coûte cher :
-    Ariane Loizon se retrouvait bloquée sur les 22 jours de WS501D alors que son
+    ALO se retrouvait bloquée sur les 22 jours de WS501D alors que son
     propre plan ne la fait intervenir qu'à partir de la mi-novembre.
 
     Déclarer des phases RESTREINT les jours retenus pour les enseignants cités ;
@@ -436,7 +436,7 @@ class SaeTeacherPhase(BaseModel):
     debut: str  # ISO, borne incluse
     fin: str  # ISO, borne incluse
     # Dates ISO retirées de la fenêtre : l'enseignant est bien sur la SAE
-    # pendant la phase, sauf ces jours-là. Cas réel : Ariane Loizon anime,
+    # pendant la phase, sauf ces jours-là. Cas réel : ALO anime,
     # sur un jour de WS501D, une séance de WRA505C avec les CREACOM pendant
     # que Fabrice Meuzeret tient les DEV — ce jour-là elle n'encadre donc pas
     # la SAE et doit rester plaçable.

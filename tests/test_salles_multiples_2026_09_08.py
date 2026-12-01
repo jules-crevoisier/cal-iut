@@ -2,7 +2,7 @@
 
 Signalement de Kyllian Bresson, 08/09/2026 à 18h43 :
 
-    « Pour info, Thomas Castellengo est sur deux salles, je pense que c'est
+    « Pour info, Zoe Albert est sur deux salles, je pense que c'est
       cal-iut qui n'a pas supprimé une des deux salles, enfin le clic-clic. »
     « Sur Celcat il y a plusieurs façons de changer de salle : soit cliquer
       sur le rond rouge avec la barre blanche à l'intérieur, soit, quand on

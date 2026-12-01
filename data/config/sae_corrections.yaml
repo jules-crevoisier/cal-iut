@@ -22,7 +22,7 @@
 
 corrections:
   # WSA501C — « Création engagée et communication d'acceptabilité »,
-  # BUT3-CREACOM-FC, assurée par Marc Nino (MNI), vacataire.
+  # BUT3-CREACOM-FC, assurée par MNI (MNI), vacataire.
   #
   # Le fichier de l'établissement et les disponibilités déclarées de Marc
   # Nino ne coïncidaient pas : DEUX journées de SAE (23 et 25 novembre)
@@ -46,14 +46,14 @@ corrections:
       - "2026-09-25"   # vendredi
       - "2026-11-04"   # mercredi, complète la fenêtre du 2-3 novembre
     retirer:
-      - "2026-11-23"   # lundi   — Marc Nino indisponible
-      - "2026-11-24"   # mardi   — Marc Nino indisponible
-      - "2026-11-25"   # mercredi — Marc Nino indisponible
+      - "2026-11-23"   # lundi   — MNI indisponible
+      - "2026-11-24"   # mardi   — MNI indisponible
+      - "2026-11-25"   # mercredi — MNI indisponible
     motif: >
       Les journées SAE de l'établissement ne coïncidaient pas avec les
       disponibilités déclarées du vacataire : 3 journées réservées sans lui,
       3 de ses disponibilités laissées aux cours classiques.
-    demande_par: "Marc Nino, via Kyllian Bresson"
+    demande_par: "MNI, via Kyllian Bresson"
     le: "2026-08-30"
 
   # WS110 — « Portfolio » (BUT1). Aucune fenêtre déclarée dans le fichier de

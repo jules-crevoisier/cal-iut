@@ -574,7 +574,7 @@ def _ecarter_semaines_non_posees(
     Seules les créations sont concernées : un `update` ou un `delete` porte
     un `event_id`, donc l'évènement EXISTE déjà là-bas et la semaine y est
     posée par construction. Différer une correction laisserait une heure
-    fausse en ligne — le signalement de Régis Huez cette semaine.
+    fausse en ligne — le signalement de RHU cette semaine.
 
     APPELÉ AVANT LE DÉCOUPAGE PAR `limite`, et c'est essentiel : le cycle
     prend les PREMIERS jobs de la file. Trier après aurait rendu des cycles

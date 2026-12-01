@@ -2,7 +2,7 @@
  * Les évènements de planning affichés dans la grille — et SEULEMENT ceux qui
  * concernent qui regarde.
  *
- * Signalement de Romain Delon, relayé par Kyllian Bresson le 09/09/2026 :
+ * Signalement de Nadia Orsini, relayé par Kyllian Bresson le 09/09/2026 :
  * « sur les lundis, je pense d'un parcours en particulier, les créneaux de
  * rentrée en format texte noir ».
  *
@@ -44,7 +44,7 @@ function grille(props: Record<string, unknown>) {
 
 describe("Évènements de planning dans la grille", () => {
   it("n'affiche pas la rentrée d'un parcours où l'on n'enseigne pas", () => {
-    // LE cas de Romain Delon : il n'a aucun cours en BUT2 FC.
+    // LE cas de Nadia Orsini : il n'a aucun cours en BUT2 FC.
     grille({ parcours: ["BUT1"] });
 
     expect(screen.queryByText(/Rentrée/)).toBeNull();

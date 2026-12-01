@@ -1,4 +1,4 @@
-"""Cherche le planning complet de Régis Huez (lecture seule) — retour
+"""Cherche le planning complet de RHU (lecture seule) — retour
 utilisateur 06/09/2026 : où est son CM du mercredi après-midi ?
 
     python verifier_planning_huez.py --vpn

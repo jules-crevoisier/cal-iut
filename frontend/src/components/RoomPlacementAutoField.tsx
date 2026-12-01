@@ -15,7 +15,7 @@ interface RoomPlacementAutoFieldProps {
  * Case « Proposée au placement automatique », réservée admin (`PATCH
  * /rooms/{room_id}`) — retour utilisateur 22/09/2026 : « supprimer la BU du
  * placement automatique des salles car elle est utilisée pour un seul
- * module, celui de Valérie Mariot ». La salle reste choisissable à la main
+ * module, celui de VMA ». La salle reste choisissable à la main
  * dans tous les cas, cette case ne pilote QUE le placement automatique.
  *
  * Interroge `fetchMoi()` elle-même (plutôt qu'un rôle reçu en prop) : la

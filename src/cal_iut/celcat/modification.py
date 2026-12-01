@@ -102,7 +102,7 @@ def _salles_fusionnees(
 
     `save` FUSIONNE la liste des salles : poser `rooms: [nouvelle]` ajoute la
     nouvelle et garde l'ancienne. Le cours se retrouve alors sur deux salles.
-    Signalé par Kyllian Bresson le 08/09/2026 — « Thomas Castellengo est sur
+    Signalé par Kyllian Bresson le 08/09/2026 — « TCA est sur
     deux salles », avec la manip d'interface correspondante : glisser une
     salle l'AJOUTE, il faut maintenir Maj pour qu'elle remplace.
 
@@ -360,7 +360,7 @@ def fusionner_deltas(
     # la nouvelle : `save` FUSIONNE la liste des salles, il ne la remplace
     # pas. Poser `rooms: [nouvelle]` laisse l'ancienne en place et le cours se
     # retrouve sur deux salles — signalé par Kyllian Bresson le 08/09/2026
-    # (« Thomas Castellengo est sur deux salles »), puis reproduit et mesuré
+    # (« TCA est sur deux salles »), puis reproduit et mesuré
     # sur URCA_FORMATION le 09/09.
     salle_voulue = _id(ids, "room_id", "salle_id")
     fusionne["rooms"] = _salles_fusionnees(

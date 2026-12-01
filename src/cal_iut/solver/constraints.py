@@ -1142,7 +1142,7 @@ def add_teacher_availability_constraints(
 
             # Indisponibilités à une DATE et un HORAIRE précis
             # (`TeacherDateSlotRule`) — ex. pré-rentrée BUT2 FC alternants du
-            # 3 septembre 2026, 9h30-12h30 : Florent Libbrecht et Anthony Froli
+            # 3 septembre 2026, 9h30-12h30 : FLI et AFR
             # doivent y être, sans pour autant perdre leur après-midi.
             #
             # `_forbid_slot_for_duration` et non un simple `!=` : sans lui, un

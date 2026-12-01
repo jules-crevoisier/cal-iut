@@ -78,7 +78,7 @@ def _tous_les_noms(valeurs: object, *cles: str) -> list[str]:
     change de salle soit par le bouton de retrait, soit en glissant la
     nouvelle avec Maj — sans quoi elle s'AJOUTE à l'ancienne. Le cours se
     retrouve alors sur deux salles à la fois (signalé par Kyllian Bresson le
-    08/09/2026 : « Thomas Castellengo est sur deux salles »).
+    08/09/2026 : « TCA est sur deux salles »).
 
     `_premier_nom` ne rapportait que la tête, si bien qu'un tel évènement
     nous paraissait normal — et l'écran affirmait « identique » dessus.
@@ -138,7 +138,7 @@ def _heure(valeur: object) -> str:
 # Delphi) : sérialisés en UTC, ils portent le fuseau HISTORIQUE de Paris,
 # celui d'avant l'adoption de GMT en 1911 — `UTC+00:09:21`. Notre 14h00
 # s'y lit donc « 13:50 », et notre 15h30 « 15:20 » (vérifié à la seconde
-# près le 08/09/2026 sur le CM de Régis Huez).
+# près le 08/09/2026 sur le CM de RHU).
 #
 # Une tolérance plutôt qu'une conversion de fuseau : deux créneaux
 # consécutifs sont espacés de 90 minutes, donc un quart d'heure d'écart ne

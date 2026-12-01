@@ -19,7 +19,7 @@ import { EnseignantView } from "./EnseignantView";
 import { ReferenceView } from "./ReferenceView";
 
 const payload = emptyPayload({
-  teacherLabels: { KBR: "Kyllian Bresson", MNI: "Marc Nino", APE: "Anne-Laure Perrone" },
+  teacherLabels: { KBR: "Kyllian Bresson", MNI: "Quentin Rivet", APE: "Anne-Laure Perrone" },
   teacherIdentites: {
     KBR: { prenom: "Kyllian", nom: "BRESSON", type: "enseignant" },
     MNI: { prenom: "Marc", nom: "NINO", type: "vacataire" },
@@ -47,15 +47,15 @@ afterEach(() => {
 describe("Une seule source pour le type", () => {
   it("annuaire de la Vue Enseignant : pastille du type, filtre par type", () => {
     render(<AnnuaireEnseignants payload={payload} displayWeek={0} onOuvrir={vi.fn()} />);
-    const ligneMni = screen.getByRole("button", { name: "Marc Nino" }).closest("tr")!;
+    const ligneMni = screen.getByRole("button", { name: "Quentin Rivet" }).closest("tr")!;
     expect(within(ligneMni).getByText("Vacataire")).toBeInTheDocument();
     const type = screen.getByRole("combobox", { name: "Type" });
     fireEvent.change(type, { target: { value: "vacataire" } });
     expect(screen.queryByRole("button", { name: "Kyllian Bresson" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Marc Nino" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Quentin Rivet" })).toBeInTheDocument();
     fireEvent.change(type, { target: { value: "a-preciser" } });
     expect(screen.getByRole("button", { name: "Anne-Laure Perrone" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Marc Nino" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Quentin Rivet" })).not.toBeInTheDocument();
     fireEvent.change(type, { target: { value: "enseignant" } });
     expect(screen.getByRole("button", { name: "Kyllian Bresson" })).toBeInTheDocument();
   });
@@ -64,7 +64,7 @@ describe("Une seule source pour le type", () => {
     render(<ReferenceView payload={payload} setRoute={vi.fn()} route={{ vue: "reference", onglet: "liens" }} />, {
       wrapper: avecDroits("edit"),
     });
-    const ligne = screen.getByText("Marc Nino").closest("tr")!;
+    const ligne = screen.getByText("Quentin Rivet").closest("tr")!;
     expect(within(ligne).getByText("Vacataire")).toBeInTheDocument();
     expect(within(screen.getByText("Kyllian Bresson").closest("tr")!).getByText("Enseignant")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Filtrer l'annuaire"), { target: { value: "vacataire" } });
@@ -72,9 +72,9 @@ describe("Une seule source pour le type", () => {
   });
 
   it("sans `teacherIdentites` (serveur plus ancien) : prénom / nom déduits, type inconnu", () => {
-    const ancien = emptyPayload({ teacherLabels: { TCA: "Thomas CASTELLENGO" } });
+    const ancien = emptyPayload({ teacherLabels: { TCA: "Zoe Albert" } });
     render(<AnnuaireEnseignants payload={ancien} displayWeek={0} onOuvrir={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Thomas CASTELLENGO" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zoe Albert" })).toBeInTheDocument();
     expect(screen.queryByText("Vacataire")).not.toBeInTheDocument();
   });
 });

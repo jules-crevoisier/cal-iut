@@ -260,7 +260,7 @@ par l'administration. L'appli le sait : le robot Celcat relit ces occupations **
   **Réservé dans Celcat** marque le créneau. Une séance posée dessus affiche **Conflit Celcat**.
 - En Vue Promo, pendant un placement, la case indique « AFR déjà occupé ailleurs (TC) ».
 - Au déplacement, le message dit pourquoi, par exemple :
-  « Enseignant indisponible — Anthony Froli est déjà programmé dans le département TC sur ce créneau
+  « Enseignant indisponible — AFR est déjà programmé dans le département TC sur ce créneau
   (lundi 28/09, 10h00–12h30, Celcat). »
   ou « Salle indisponible — H.018 est réservée dans Celcat sur ce créneau (administration, Réunion,
   mardi 29/09, 14h00–17h00). »
