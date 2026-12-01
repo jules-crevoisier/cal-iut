@@ -27,6 +27,8 @@ un peu moins global. cf. §14 pour le comparatif chiffré.
 from __future__ import annotations
 
 import os
+import threading
+import time
 import warnings
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -167,6 +169,12 @@ def _cours_avec_progression_declaree(root: Path) -> frozenset[tuple[str, str]]:
     )
 
 
+# Passe large de l'étage 3 : délai sans aucune solution au bout duquel une
+# semaine est rendue à la reprise à pleine puissance (cf. `ArretSansProgres`).
+# Dix fois le temps mis par une semaine faisable pour sa première solution.
+SANS_SOLUTION_PASSE_LARGE_S = 20.0
+
+
 def default_num_workers() -> int:
     """
     Parallélisme CP-SAT par défaut = nombre de processeurs logiques de la
@@ -192,11 +200,15 @@ def _split_cpu_budget(num_workers: int, n_weeks: int = 1_000_000) -> tuple[int, 
 
     Chaque modèle hebdomadaire est petit (quelques centaines de séances) : le
     rendement de `num_search_workers` y sature vite, alors que les semaines
-    sont, elles, parfaitement indépendantes. On privilégie donc la largeur —
-    4 workers par semaine, ce qui laisse à CP-SAT de quoi faire tourner
-    plusieurs stratégies, et autant de semaines simultanées que le budget le
-    permet. En dessous de 8 workers on ne parallélise pas les semaines : il n'y
-    aurait plus assez de workers pour que chaque solve reste efficace.
+    sont, elles, parfaitement indépendantes. On privilégie donc la largeur :
+    2 workers par semaine et autant de semaines simultanées que le budget le
+    permet.
+
+    Jusqu'au 01/12/2026 : 4 workers par semaine, et aucune semaine en parallèle
+    sous 8 cœurs. Mesuré le 17/11/2026 puis le 01/12/2026 sur le semestre pair :
+    une semaine calculée avec moins de workers rend un horaire de qualité
+    équivalente, alors que le temps total, lui, se divise par le nombre de
+    semaines menées de front. En dessous de 4 workers on ne parallélise pas.
 
     `n_weeks` (nombre RÉEL de semaines à résoudre dans cet appel précis, pas
     l'horizon total) évite un piège réel : calculer la répartition UNE FOIS sur
@@ -212,9 +224,9 @@ def _split_cpu_budget(num_workers: int, n_weeks: int = 1_000_000) -> tuple[int, 
     tout le budget sur les quelques semaines réellement en jeu, plutôt que de
     répéter la répartition « horizon complet », corrige ce gâchis.
     """
-    if num_workers < 8:
+    if num_workers < 4:
         return 1, max(1, num_workers)
-    workers_per_week = 4
+    workers_per_week = 2
     parallelism = max(1, num_workers // workers_per_week)
     if n_weeks < parallelism:
         # Moins de semaines à traiter que de créneaux de parallélisme : redonne
@@ -1308,6 +1320,87 @@ def assign_weeks(
     )
 
 
+@dataclass(frozen=True)
+class ArretSansProgres:
+    """
+    Arrêt anticipé d'une recherche qui n'avance plus.
+
+    Mesuré le 17/11/2026 sur le semestre pair : chaque semaine a une solution
+    en moins de deux secondes, puis CP-SAT attend la limite de temps sans
+    pouvoir PROUVER qu'il n'y a pas mieux — 35 minutes d'attente sur un run de
+    54. La limite de temps reste le plafond ; on s'arrête avant si la meilleure
+    solution n'a pas bougé depuis `max(minimum_s, proportion × temps mis à la
+    trouver)`. La proportion laisse d'autant plus de temps qu'une semaine a mis
+    longtemps à s'améliorer : une semaine difficile n'est pas coupée court.
+
+    Ne touche à aucune règle : seules les préférences (trous, créneaux de bord,
+    salles uniques) peuvent y perdre, et seulement si une amélioration serait
+    arrivée après un long silence.
+    """
+
+    minimum_s: float = 6.0
+    proportion: float = 1.0
+    # Abandon d'une recherche qui n'a TOUJOURS aucune solution après ce délai
+    # (None = jamais). Réservé à la passe large, où chaque semaine n'a que
+    # deux workers : mesuré le 01/12/2026, une semaine faisable y a sa
+    # première solution en moins de deux secondes, alors qu'une semaine
+    # impossible n'y est jamais prouvée (72 s sans réponse à 2 workers, preuve
+    # en 4 s à 4 workers). Autant la rendre tout de suite à la reprise à pleine
+    # puissance, cf. `solve_decomposed::_solve_weeks`.
+    sans_solution_s: float | None = None
+
+    def delai(self, age_derniere_solution: float) -> float:
+        return max(self.minimum_s, self.proportion * age_derniere_solution)
+
+    def doit_arreter(self, ecoule: float, derniere_solution: float | None) -> bool:
+        """`ecoule` : secondes depuis le début ; `derniere_solution` : instant
+        (même repère) de la dernière amélioration, None s'il n'y en a aucune."""
+        if derniere_solution is None:
+            return self.sans_solution_s is not None and ecoule >= self.sans_solution_s
+        return ecoule - derniere_solution >= self.delai(derniere_solution)
+
+
+class _SuiviDesSolutions(cp_model.CpSolverSolutionCallback):
+    def __init__(self) -> None:
+        super().__init__()
+        self.debut = time.monotonic()
+        self.derniere: float | None = None
+
+    def on_solution_callback(self) -> None:
+        self.derniere = time.monotonic()
+
+
+def _resoudre_avec_arret(
+    solver: cp_model.CpSolver, model: cp_model.CpModel, regle: ArretSansProgres
+) -> object:
+    """`solver.solve(model)`, interrompu dès que la règle d'arrêt est remplie.
+
+    Une sentinelle surveille l'heure de la dernière amélioration : le rappel de
+    CP-SAT seul ne suffirait pas, il n'est appelé que quand une solution
+    arrive — or c'est justement leur absence qu'on guette.
+    """
+    suivi = _SuiviDesSolutions()
+    fini = threading.Event()
+
+    def _surveiller() -> None:
+        while not fini.wait(0.2):
+            derniere = suivi.derniere
+            if regle.doit_arreter(
+                time.monotonic() - suivi.debut,
+                None if derniere is None else derniere - suivi.debut,
+            ):
+                solver.stop_search()
+                return
+
+    sentinelle = threading.Thread(target=_surveiller, daemon=True)
+    sentinelle.start()
+    try:
+        return solver.solve(model, suivi)
+    finally:
+        fini.set()
+        sentinelle.join()
+
+
 def _slice_calendar(calendar: AcademicCalendar, absolute_week: int, num_weeks: int = 1) -> AcademicCalendar:
     """
     Calendrier réduit à `num_weeks` semaine(s) CONSÉCUTIVE(S) à partir de
@@ -1418,6 +1511,9 @@ def solve_week_detail(
     # créneau)` pour CETTE semaine, cf. `solver/salles_rares.py`. Une seule
     # semaine à la fois (ignoré pour une régénération jointe).
     salles_rares_locales: tuple[dict[str, str], dict[str, list[int]]] | None = None,
+    # Arrêt anticipé (cf. `ArretSansProgres`) : None = chercher jusqu'à la
+    # limite de temps, comme avant le 01/12/2026.
+    arret_sans_progres: ArretSansProgres | None = None,
 ) -> tuple[str, dict[str, int]]:
     """
     Étage 3 : placement jour/créneau à pleine fidélité, pour les séances d'UNE
@@ -1608,7 +1704,10 @@ def solve_week_detail(
     solver.parameters.random_seed = random_seed
     if stop_at_first_solution:
         solver.parameters.stop_after_first_solution = True
-    status = solver.solve(model)
+    if arret_sans_progres is not None and not stop_at_first_solution:
+        status = _resoudre_avec_arret(solver, model, arret_sans_progres)
+    else:
+        status = solver.solve(model)
     status_name = solver.status_name(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return status_name, {}
@@ -2150,6 +2249,10 @@ def _solve_week_with_retry(
     long_budget: float | None = None,
     long_budget_seeds: int = 8,
     salles_rares: object | None = None,
+    arret_sans_progres: ArretSansProgres | None = None,
+    # Passe large (cf. `solve_decomposed::_solve_weeks`) : une seule
+    # tentative, les suivantes sont laissées à la reprise à pleine puissance.
+    une_seule_tentative: bool = False,
 ) -> tuple[str, dict[str, int]]:
     # Semaine locale 0 (une seule semaine par appel ici, cf. `solve_week_detail`
     # docstring — le cas multi-semaines jointes est réservé à la régénération
@@ -2217,6 +2320,8 @@ def _solve_week_with_retry(
         attempts = tuple(
             (long_budget, random_seed + 5000 * i) for i in range(max(1, long_budget_seeds))
         )
+    if une_seule_tentative:
+        attempts = attempts[:1]
     status_name, local_times = "", {}
     for attempt_budget, attempt_seed in attempts:
         status_name, local_times = solve_week_detail(
@@ -2242,8 +2347,13 @@ def _solve_week_with_retry(
             # `solve_week_detail`.
             stop_at_first_solution=long_budget is not None,
             salles_rares_locales=salles_rares.pour_la_semaine(w) if salles_rares else None,
+            arret_sans_progres=arret_sans_progres,
         )
-        if status_name in ("OPTIMAL", "FEASIBLE"):
+        # `INFEASIBLE` est une PREUVE : aucune graine ni aucun budget n'y
+        # changera rien. Seul `UNKNOWN` (temps écoulé sans solution) mérite une
+        # autre tentative. Avant le 01/12/2026, une semaine prouvée impossible
+        # était rejouée deux fois, dont une au budget triple.
+        if status_name in ("OPTIMAL", "FEASIBLE", "INFEASIBLE"):
             break
     return status_name, local_times
 
@@ -2261,6 +2371,7 @@ def _cuts_from_failed_weeks(
     blocked_by_parcours: dict[str, set[tuple[int, int]]] | None,
     blocked_by_group: dict[str, set[tuple[int, int]]] | None,
     planning_event_blocked: dict[str, set[tuple[int, int, int]]] | None,
+    deja_prouvees: set[tuple[int, frozenset[str]]] | None = None,
 ) -> list[tuple[int, list[str]]]:
     """Transforme des semaines en échec en coupes exploitables par l'étage 2.
 
@@ -2306,7 +2417,9 @@ def _cuts_from_failed_weeks(
             )
             return statut
 
-        if _essai(sess) != "INFEASIBLE":
+        # Preuve déjà obtenue pendant la résolution : inutile de la refaire.
+        prouvee = (w, frozenset(s.id for s in sess)) in (deja_prouvees or ())
+        if not prouvee and _essai(sess) != "INFEASIBLE":
             continue  # pas prouvé : rien à couper
 
         # Réduction : une seule cohorte suffit-elle à rendre la semaine
@@ -2437,6 +2550,9 @@ def solve_decomposed(
     # Salles uniques à ne pas surcharger (`solver/salles_rares.py`). None =
     # le calcul ignore les salles, comme avant le 30/11/2026.
     salles_rares: object | None = None,
+    # Arrêt d'une semaine dont la solution ne s'améliore plus (cf.
+    # `ArretSansProgres`). None = attendre la limite de temps à chaque semaine.
+    arret_sans_progres: ArretSansProgres | None = ArretSansProgres(),
 ):
     """
     Orchestrateur : étage 2 (`assign_weeks`) puis étage 3 (`solve_week_detail`
@@ -2618,6 +2734,21 @@ def solve_decomposed(
     local_times_by_week: dict[int, dict[str, int]] = {}
     failed_weeks: list[int] = []
 
+    # Mémoire du run : ce qu'on sait déjà d'une semaine pour un contenu donné.
+    # Une semaine est entièrement décrite par son numéro et l'ensemble de ses
+    # séances (toutes les autres données sont figées pour la durée du run),
+    # donc un même couple redonne le même problème.
+    #  - `impossibles` : PROUVÉ sans solution. Les passes suivantes (coupes,
+    #    nouvelles graines, dernier recours) ne le recalculent plus.
+    #  - `resolues` : horaire déjà trouvé. Sert quand une nouvelle répartition
+    #    des semaines, ou le retour au meilleur état, retombe sur un contenu
+    #    déjà traité.
+    impossibles: set[tuple[int, frozenset[str]]] = set()
+    resolues: dict[tuple[int, frozenset[str]], dict[str, int]] = {}
+
+    def _cle(w: int) -> tuple[int, frozenset[str]]:
+        return w, frozenset(s.id for s in sessions_by_week.get(w, ()))
+
     # Étage 3 : les semaines sont RÉSOLUES EN PARALLÈLE. Chaque appel à
     # `_solve_week_with_retry` ne lit que `sessions_by_week[w]` et des données
     # partagées en lecture seule, et son résultat ne dépend que de (w, seed) —
@@ -2658,7 +2789,25 @@ def solve_decomposed(
         else:
             week_parallelism, workers_per_week = _split_cpu_budget(num_workers, len(ordered))
 
-        def _run(w: int) -> tuple[int, str, dict[str, int]]:
+        # Passe LARGE puis reprise CONCENTRÉE. Quand les semaines se partagent
+        # les cœurs, chacune n'a que peu de workers : assez pour trouver et
+        # améliorer un horaire, pas pour prouver qu'il n'y en a aucun. Une
+        # semaine restée sans solution est donc rendue rapidement
+        # (`sans_solution_s`, une seule tentative) et reprise ensuite seule,
+        # avec tous les cœurs et les tentatives habituelles.
+        large = week_parallelism > 1 and workers_per_week < num_workers and long_budget is None
+        arret_large = (
+            replace(arret_sans_progres, sans_solution_s=SANS_SOLUTION_PASSE_LARGE_S)
+            if large and arret_sans_progres is not None
+            else arret_sans_progres
+        )
+
+        def _run(w: int, concentre: bool = False) -> tuple[int, str, dict[str, int]]:
+            cle = _cle(w)
+            if cle in impossibles:
+                return w, "INFEASIBLE", {}
+            if cle in resolues:
+                return w, "FEASIBLE", dict(resolues[cle])
             status_name, local_times = _solve_week_with_retry(
                 sessions_by_week[w],
                 w,
@@ -2671,7 +2820,7 @@ def solve_decomposed(
                 blocked_by_group=blocked_by_group,
                 duos=duos,
                 week_detail_time_limit=week_detail_time_limit,
-                num_workers=workers_per_week,
+                num_workers=num_workers if concentre else workers_per_week,
                 random_seed=random_seed + seed_bump,
                 hints=hints,
                 planning_event_blocked=planning_event_blocked,
@@ -2680,7 +2829,15 @@ def solve_decomposed(
                 long_budget=long_budget,
                 long_budget_seeds=last_resort_seeds,
                 salles_rares=salles_rares,
+                arret_sans_progres=arret_sans_progres if concentre else arret_large,
+                une_seule_tentative=large and not concentre,
             )
+            # Écritures depuis plusieurs fils : chacun n'écrit que la clé de
+            # SA semaine, et un ajout dans un set/dict est atomique en CPython.
+            if status_name == "INFEASIBLE":
+                impossibles.add(cle)
+            elif status_name in ("OPTIMAL", "FEASIBLE"):
+                resolues[cle] = dict(local_times)
             return w, status_name, local_times
 
         if week_parallelism > 1 and len(ordered) > 1:
@@ -2688,6 +2845,12 @@ def solve_decomposed(
                 results = list(pool.map(_run, ordered))
         else:
             results = [_run(w) for w in ordered]
+
+        if large:
+            results = [
+                r if r[1] in ("OPTIMAL", "FEASIBLE", "INFEASIBLE", "NO_SESSIONS") else _run(r[0], concentre=True)
+                for r in results
+            ]
 
         for w, status_name, local_times in results:
             if status_name == "NO_SESSIONS":
@@ -2760,6 +2923,7 @@ def solve_decomposed(
             student_presences=student_presences, duos=duos,
             blocked_by_parcours=blocked_by_parcours, blocked_by_group=blocked_by_group,
             planning_event_blocked=planning_event_blocked,
+            deja_prouvees=impossibles,
         )
         if not nouvelles:
             break  # aucune semaine prouvée : les coupes n'ont rien à apprendre
@@ -2811,8 +2975,17 @@ def solve_decomposed(
 
         if not changees:
             break  # l'étage 2 rend la même chose : les coupes n'apportent plus rien
+        reste_avant = meilleur[0] if meilleur is not None else _seances_manquantes()
         _solve_weeks(changees, seed_bump=7_000 * (tour + 1))
         _memoriser_si_meilleur()
+        # Un tour qui n'a rien gagné n'en annonce pas un meilleur : mesuré le
+        # 17/11 puis le 01/12/2026 sur le semestre pair, la semaine impossible
+        # revient à chaque tour (son noyau, 43 séances d'un même module, reste
+        # groupé quoi qu'interdise la coupe) et les tours 2 et 3 recalculaient
+        # une vingtaine de semaines pour rien — plus de la moitié du temps du
+        # run. Le rééquilibrage ci-dessous, lui, déplace ces séances.
+        if _seances_manquantes() >= reste_avant:
+            break
 
     # Restauration du meilleur état : la dernière répartition essayée n'est pas
     # forcément la meilleure (cf. commentaire ci-dessus). Comparaison sur le
