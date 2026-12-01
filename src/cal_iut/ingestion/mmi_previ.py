@@ -195,6 +195,44 @@ def controler(
         ) from None
 
 
+def _a_un_responsable(module: object) -> bool:
+    return isinstance(module, dict) and isinstance(module.get("lead"), dict) and bool(module["lead"].get("code"))
+
+
+def reprendre_les_enseignants(
+    maquette: list[dict[str, object]],
+    progression: list[dict[str, object]],
+    en_vigueur: tuple[list[dict[str, object]], list[dict[str, object]]] | None,
+) -> list[dict[str, str]]:
+    """Un module que MMI Prévi renvoie SANS responsable (enseignant pas
+    encore nommé : WR403D et WRA403M au 01/12/2026) garde celui de la
+    maquette en vigueur, et ses intervenants s'il n'en a plus aucun. Sans
+    cela, deux modules incomplets empêchaient de récupérer les soixante
+    autres. Modifie les listes reçues ; rend ce qui a été repris, pour le
+    dire à l'écran. Un module sans responsable connu nulle part reste
+    refusé par `controler`."""
+    if not en_vigueur:
+        return []
+    connus: dict[tuple[str, str], dict[str, object]] = {}
+    for module in en_vigueur[0]:
+        if _a_un_responsable(module):
+            connus[(str(module.get("code_matiere")), str(module.get("semestre")))] = module
+    repris: dict[tuple[str, str], dict[str, str]] = {}
+    for modules in (maquette, progression):
+        for module in modules:
+            if not isinstance(module, dict) or _a_un_responsable(module):
+                continue
+            cle = (str(module.get("code_matiere")), str(module.get("semestre")))
+            ancien = connus.get(cle)
+            if ancien is None:
+                continue
+            module["lead"] = dict(ancien["lead"])  # type: ignore[arg-type]
+            if modules is maquette and not module.get("profs") and ancien.get("profs"):
+                module["profs"] = [dict(p) for p in ancien["profs"]]  # type: ignore[union-attr]
+            repris[cle] = {"code": cle[0], "semestre": cle[1], "enseignant": str(ancien["lead"]["code"])}  # type: ignore[index]
+    return [repris[cle] for cle in sorted(repris)]
+
+
 # ── Copies sur le volume ───────────────────────────────────────────────
 
 
@@ -238,6 +276,7 @@ def enregistrer_copie(
     maquette: list[dict[str, object]],
     progression: list[dict[str, object]],
     par: str,
+    enseignants_repris: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
     semestres = _semestres(groupe)
     dossier = dossier_des_copies(racine) / groupe
@@ -251,6 +290,8 @@ def enregistrer_copie(
             1 for m in progression if isinstance(m.get("progression"), dict) and m["progression"].get("definie")
         ),
     }
+    if enseignants_repris:
+        infos["enseignants_repris"] = enseignants_repris
     # Les infos en dernier : une copie sans infos reste lisible.
     _ecrire(dossier / "maquette.json", maquette)
     _ecrire(dossier / "progression.json", progression)
@@ -335,9 +376,10 @@ def recuperer(racine: Path, groupe: str, par: str) -> dict[str, object]:
     semestres = _semestres(groupe)
     maquette = telecharger("maquette", semestres)
     progression = telecharger("progression", semestres)
-    controler(maquette, progression, semestres)
     en_vigueur = sources_en_vigueur(racine)
-    infos = enregistrer_copie(racine, groupe, maquette, progression, par)
+    repris = reprendre_les_enseignants(maquette, progression, en_vigueur)
+    controler(maquette, progression, semestres)
+    infos = enregistrer_copie(racine, groupe, maquette, progression, par, enseignants_repris=repris)
     return {
         "source": infos,
         "differences": differences(en_vigueur[0] if en_vigueur else [], maquette, semestres),
