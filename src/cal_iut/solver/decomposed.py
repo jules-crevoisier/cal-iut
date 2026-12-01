@@ -96,6 +96,7 @@ from cal_iut.solver.objectives import (
     add_projet_modules_penalties,
     add_edge_slot_penalties,
     add_intra_day_gap_penalties,
+    add_journee_a_une_seance_penalties,
     add_midday_fill_penalties,
     add_sae_supervisor_soft_penalties,
     add_teacher_monthly_clustering_penalties,
@@ -2267,6 +2268,15 @@ def solve_week_detail(
         objective_terms += add_intra_day_gap_penalties(
             model, session_starts, enseignant_sessions, num_weeks, POIDS_JOURNEE_COMPACTE
         )
+
+    # Pas de journée où un enseignant ne vient que pour un créneau d'1 h 30 :
+    # préférence pour tous, au poids du groupe de semestres.
+    from cal_iut.solver.journee_enseignant import poids_du_semestre
+
+    objective_terms += add_journee_a_une_seance_penalties(
+        model, week_sessions, session_starts, num_weeks,
+        poids_du_semestre(next((s.semestre for s in week_sessions), None)),
+    )
 
     if salles_rares_locales and num_weeks == 1:
         from cal_iut.solver.salles_rares import add_rare_room_penalties
