@@ -33,6 +33,14 @@ DERNIER_RECOURS_SECONDES = 90
 DERNIER_RECOURS_GRAINES = 3
 
 
+REPARTITION_IMPOSSIBLE = (
+    "La répartition des séances par semaine est impossible : une règle ne peut pas être tenue "
+    "(le plus souvent un enseignant qui a plus de séances que de créneaux disponibles avant la "
+    "date de fin de ses modules). Aucune séance n'a été placée. Vérifier les disponibilités des "
+    "enseignants très contraints signalés par la vérification, et les périodes des modules."
+)
+
+
 class Annulee(Exception):
     pass
 
@@ -250,6 +258,12 @@ class Ouvrier:
             self.etat["tentatives"].append(entree)
             self.etat["tentative_en_cours"] = None
             self.enregistrer()
+            if statut.startswith("WEEK_ASSIGNMENT_INFEASIBLE"):
+                # Prouvé impossible avant tout placement : une règle ou une
+                # disponibilité ne peut pas être tenue. Une autre graine ou
+                # plus de temps n'y changent rien, et il n'y a rien à finir.
+                essai.unlink(missing_ok=True)
+                raise RuntimeError(REPARTITION_IMPOSSIBLE)
             if (
                 self.params.get("arret_si_complet")
                 and meilleur is not None
