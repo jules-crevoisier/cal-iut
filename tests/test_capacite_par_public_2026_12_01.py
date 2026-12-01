@@ -136,3 +136,78 @@ def test_une_indisponibilite_datee_retire_ses_creneaux_a_l_enseignant():
     capacite = _CapaciteEnseignants([absent], 5, CAL, 1)
     assert capacite.ouverts("VAC", 2) == frozenset()
     assert not capacite.accepte(_td(1)[0], 2, [])
+
+
+# ── Ordre dans un module ──────────────────────────────────────────────
+
+PAS_LE_VENDREDI_APRES_MIDI = TeacherAvailability(
+    teacher_code="TIT", forbidden_slots=[(4, 3), (4, 4), (4, 5)]
+)
+
+
+def _td_puis_tp() -> list[SessionToPlace]:
+    """Un TD de la vacataire du vendredi après-midi, puis, dans la progression,
+    un TP du même groupe par un enseignant absent le vendredi après-midi."""
+    commun = {
+        "course_code": "WR406D", "course_name": "Test", "semestre": "S1", "parcours": "BUT1",
+        "annee": "BUT1", "group_ids": ["but1-td-ab"],
+    }
+    return [
+        SessionToPlace(id="td", session_type=SessionType.TD, sequence_order=1, teacher_codes=["VAC"], **commun),
+        SessionToPlace(id="tp", session_type=SessionType.TP, sequence_order=2, teacher_codes=["TIT"], **commun),
+    ]
+
+
+def test_deux_seances_a_ordonner_ne_partagent_pas_une_semaine_sans_creneau_pour_les_ordonner():
+    """Le TP doit suivre le TD, or rien ne suit le vendredi après-midi pour
+    son enseignant : ils ne peuvent pas partager une semaine."""
+    td, tp = _td_puis_tp()
+    capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI, PAS_LE_VENDREDI_APRES_MIDI], 3, CAL, 1)
+    assert not capacite.ordre_possible(td, tp, 1)
+    assert capacite.ordre_possible(tp, td, 1)  # dans l'autre sens, aucun souci
+    resultat = assign_weeks(
+        [td, tp], GROUPES, 3, calendar=CAL, week_offset=1,
+        teacher_availability=[VENDREDI_APRES_MIDI, PAS_LE_VENDREDI_APRES_MIDI],
+        time_limit_seconds=20, num_workers=4,
+    )
+    assert resultat.status in ("OPTIMAL", "FEASIBLE")
+    assert resultat.week_by_session == {"td": 1, "tp": 2}
+
+
+def test_l_ordre_reste_libre_quand_un_creneau_le_permet():
+    td, tp = _td_puis_tp()
+    capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI], 3, CAL, 1)
+    # Le second enseignant est libre le vendredi en fin d'après-midi.
+    assert capacite.ordre_possible(td, tp, 1)
+
+
+def test_une_suite_trop_longue_pour_les_creneaux_restants_est_refusee():
+    """Cas réel : un TD le vendredi après-midi (14h au plus tôt), puis trois TP
+    à faire dans l'ordre. Il ne reste que deux créneaux après le TD : les
+    quatre ne peuvent pas partager la semaine, trois le peuvent."""
+    commun = {
+        "course_code": "WR406D", "course_name": "Test", "semestre": "S1", "parcours": "BUT1",
+        "annee": "BUT1", "group_ids": ["but1-td-ab"],
+    }
+    td = SessionToPlace(id="td", session_type=SessionType.TD, sequence_order=1, teacher_codes=["VAC"], **commun)
+    # Les types alternent : sans progression déclarée, deux séances de même
+    # type qui se suivent ne sont pas ordonnées (cf. `assign_weeks`).
+    tps = [
+        SessionToPlace(id=f"tp{i}", session_type=genre, sequence_order=1 + i, teacher_codes=["LIB"], **commun)
+        for i, genre in ((1, SessionType.TP), (2, SessionType.CM), (3, SessionType.TP))
+    ]
+    seances = [td, *tps]
+    paires = {("td", "tp1"), ("tp1", "tp2"), ("tp2", "tp3")}
+    capacite = _CapaciteEnseignants([VENDREDI_APRES_MIDI], 3, CAL, 1)
+    impossibles = capacite.suites_impossibles(seances, GROUPES, paires, 3)
+    # La semaine 0 est fermée aux FI (intégration) : rien à en dire ici.
+    assert (("td", "tp1", "tp2", "tp3"), 1) in impossibles
+    assert all(len(suite) == 4 for suite, _ in impossibles)
+
+    resultat = assign_weeks(
+        seances, GROUPES, 3, calendar=CAL, week_offset=1,
+        teacher_availability=[VENDREDI_APRES_MIDI], time_limit_seconds=20, num_workers=4,
+    )
+    assert resultat.status in ("OPTIMAL", "FEASIBLE")
+    semaines = resultat.week_by_session
+    assert len({semaines[s.id] for s in seances}) > 1

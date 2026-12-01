@@ -523,6 +523,138 @@ class _CapaciteEnseignants:
         """Créneaux de l'enseignant encore ouverts à un public donné."""
         return len(self.ouverts(teacher_code, w) - fermeture)
 
+    def positions(self, session: SessionToPlace, w: int) -> frozenset[int]:
+        """Positions (jour × créneaux par jour + créneau) où la séance peut
+        commencer cette semaine : tous ses enseignants présents, public libre."""
+        libres: frozenset[tuple[int, int]] | None = None
+        for code in session.teacher_codes:
+            ouverts = self.ouverts(code, w)
+            libres = ouverts if libres is None else libres & ouverts
+        if libres is None:
+            libres = self.ouverts("", w)
+        libres = libres - self.fermeture(session, w)
+        return frozenset(d * SLOTS_PER_DAY + k for d, k in libres)
+
+    def ordre_possible(self, avant: SessionToPlace, apres: SessionToPlace, w: int) -> bool:
+        """`avant` peut-elle précéder `apres` si les deux tombent la semaine `w` ?
+
+        Constat du 01/12/2026 (données réelles du pair) : un TD d'une
+        enseignante présente le seul vendredi après-midi, suivi dans la
+        progression d'un TP d'un enseignant absent le vendredi après-midi.
+        Mis la même semaine par l'étage 2, qui ne connaît l'ordre qu'à la
+        semaine près, ils sont impossibles à ordonner à l'étage 3 : six
+        semaines entières perdues pour des paires de ce genre.
+
+        Ne répond « non » que si c'est certain (aucun créneau de `apres`
+        après le premier créneau de `avant`)."""
+        a, b = self.positions(avant, w), self.positions(apres, w)
+        if not a or not b:
+            return True  # semaine fermée à l'une des deux : un autre plafond s'en charge
+        return min(a) < max(b)
+
+    def suites_impossibles(
+        self,
+        sessions: list[SessionToPlace],
+        groups: list[Group] | None,
+        paires_ordonnees: set[tuple[str, str]],
+        weeks: int,
+    ) -> list[tuple[tuple[str, ...], int]]:
+        """Les suites de séances `(ids, semaine)` qui ne peuvent PAS tenir
+        toutes dans cette semaine, parce que l'étage 3 doit les placer dans
+        l'ordre et que les créneaux ne le permettent pas.
+
+        Une suite = des séances d'un même module vues par un même étudiant,
+        chaque séance devant précéder la suivante (`paires_ordonnees`, les
+        paires que l'étage 3 ordonne en dur). Cas réel du 01/12/2026 : un TD
+        le vendredi à 14h au plus tôt (enseignante du vendredi après-midi)
+        suivi de trois TP ; il ne reste que deux créneaux après lui.
+
+        Seules les suites MINIMALES sont rendues (toute suite plus courte
+        tient), et seulement quand c'est certain : on donne à chaque séance
+        le premier créneau ouvert après la précédente, ce qui est le mieux
+        qu'un horaire puisse faire.
+        """
+        from bisect import bisect_right
+
+        from cal_iut.solver.resources import build_student_cohorts
+
+        cohortes = build_student_cohorts(groups) if groups else {}
+        par_cours: dict[tuple[str, str], list[SessionToPlace]] = defaultdict(list)
+        for s in sessions:
+            if s.sequence_order is not None:
+                par_cours[(s.course_code, s.semestre)].append(s)
+
+        chaines: set[tuple[str, ...]] = set()
+        par_id = {s.id: s for s in sessions}
+        for seances in par_cours.values():
+            vues = (
+                [[s for s in seances if ids.intersection(s.group_ids)] for ids in cohortes.values()]
+                if cohortes
+                else []
+            )
+            # Sans cohortes connues : les séances d'un même groupe brut.
+            groupes_bruts = {gid for s in seances for gid in s.group_ids}
+            vues += [[s for s in seances if gid in s.group_ids] for gid in groupes_bruts]
+            for visibles in vues:
+                ordonnees = sorted(visibles, key=lambda s: (s.sequence_order or 0, s.id))
+                courante: list[str] = []
+                for s in ordonnees:
+                    if courante and (courante[-1], s.id) in paires_ordonnees:
+                        courante.append(s.id)
+                    else:
+                        if len(courante) > 1:
+                            chaines.add(tuple(courante))
+                        courante = [s.id]
+                if len(courante) > 1:
+                    chaines.add(tuple(courante))
+
+        trouvees: set[tuple[tuple[str, ...], int]] = set()
+        positions: dict[tuple[str, int], list[int]] = {}
+
+        def _positions(sid: str, w: int) -> list[int]:
+            cle = (sid, w)
+            if cle not in positions:
+                positions[cle] = sorted(self.positions(par_id[sid], w))
+            return positions[cle]
+
+        def _longueur_tenable(troncon: tuple[str, ...], debut: int, w: int) -> int:
+            """Nombre de séances, à partir de `debut`, qui tiennent dans l'ordre."""
+            derniere = -1
+            for k in range(debut, len(troncon)):
+                libres = _positions(troncon[k], w)
+                i = bisect_right(libres, derniere)
+                if i == len(libres):
+                    return k - debut
+                derniere = libres[i]
+            return len(troncon) - debut
+
+        for chaine in sorted(chaines):
+            for w in range(weeks):
+                # Une séance sans aucun créneau cette semaine n'y sera pas
+                # (un autre plafond s'en charge) : elle coupe la suite en
+                # tronçons, chacun examiné seul.
+                troncons: list[tuple[str, ...]] = []
+                courant: list[str] = []
+                for sid in chaine:
+                    if _positions(sid, w):
+                        courant.append(sid)
+                    else:
+                        if len(courant) > 1:
+                            troncons.append(tuple(courant))
+                        courant = []
+                if len(courant) > 1:
+                    troncons.append(tuple(courant))
+                for troncon in troncons:
+                    fin_precedente = -1
+                    for debut in range(len(troncon) - 1):
+                        fin = debut + _longueur_tenable(troncon, debut, w)
+                        if fin >= len(troncon):
+                            break  # tout le reste tient : les débuts suivants aussi
+                        if fin > fin_precedente:  # sinon une suite plus courte la couvre déjà
+                            trouvees.add((troncon[debut : fin + 1], w))
+                        fin_precedente = fin
+        return sorted(trouvees)
+
     def accepte(self, session: SessionToPlace, w: int, deja: list[SessionToPlace]) -> bool:
         """La séance tient-elle encore dans la semaine `w`, vu les séances
         `deja` présentes ? Capacité exacte, sans marge : sert au rééquilibrage."""
@@ -879,6 +1011,12 @@ def assign_weeks(
     # de séquence) reste une vraie dépendance structurelle — contenu
     # introduit avant sa pratique — et reste donc bloqué dans tous les cas.
     cours_avec_progression = _cours_avec_progression_declaree(Path(__file__).resolve().parents[3])
+    capacite_enseignants = _CapaciteEnseignants(
+        teacher_availability, weeks, calendar, week_offset,
+        blocked_by_parcours, blocked_by_group, planning_event_blocked,
+    )
+    # Paires que l'étage 3 ordonne EN DUR quand elles tombent la même semaine.
+    paires_ordonnees: set[tuple[str, str]] = set()
     by_group_course: dict[tuple[str, str, str], list[SessionToPlace]] = defaultdict(list)
     for s in sessions:
         if s.sequence_order is None:
@@ -893,6 +1031,29 @@ def assign_weeks(
                 continue
             if (prev.sequence_order or 0) < (nxt.sequence_order or 0):
                 model.add(week_var[prev.id] <= week_var[nxt.id])
+                paires_ordonnees.add((prev.id, nxt.id))
+    for before, after in cohort_sequence_pairs(sessions, groups) if groups else []:
+        if before in week_var and after in week_var:
+            paires_ordonnees.add((before, after))
+    # Des séances à faire dans l'ordre ne partagent pas une semaine où les
+    # créneaux ne permettent pas de les ordonner (cf.
+    # `_CapaciteEnseignants.suites_impossibles`).
+    dans_la_semaine: dict[tuple[str, int], cp_model.IntVar] = {}
+
+    def _dans(sid: str, w: int) -> cp_model.IntVar:
+        cle = (sid, w)
+        if cle not in dans_la_semaine:
+            ind = model.new_bool_var(f"ordwk_{sid}_w{w}")
+            model.add(week_var[sid] == w).only_enforce_if(ind)
+            model.add(week_var[sid] != w).only_enforce_if(ind.Not())
+            dans_la_semaine[cle] = ind
+        return dans_la_semaine[cle]
+
+    for suite, w in capacite_enseignants.suites_impossibles(sessions, groups, paires_ordonnees, weeks):
+        if len(suite) == 2:
+            model.add_forbidden_assignments([week_var[suite[0]], week_var[suite[1]]], [(w, w)])
+        else:
+            model.add(sum(_dans(sid, w) for sid in suite) <= len(suite) - 1)
 
     # -- Ordre pédagogique VU PAR L'ÉTUDIANT (CM promo <-> TD/TP sous-groupe) --
     # La boucle ci-dessus ne relie que les séances du même `group_id` brut ;
@@ -1235,10 +1396,6 @@ def assign_weeks(
             slots -= 3
         return max(0, slots)
 
-    capacite_enseignants = _CapaciteEnseignants(
-        teacher_availability, weeks, calendar, week_offset,
-        blocked_by_parcours, blocked_by_group, planning_event_blocked,
-    )
     for teacher_code, teacher_sessions in by_teacher.items():
         fi_sessions = [s for s in teacher_sessions if "FC" not in s.parcours]
         for w in range(weeks):
@@ -2393,6 +2550,18 @@ def _rebalance_failed_weeks(
             session, target_w, sessions_by_week.get(target_w, [])
         ):
             return False
+        if capacite_enseignants is not None:
+            avant_ids, apres_ids = neighbors.get(session.id, ([], []))
+            for autre_id in avant_ids:
+                if week_by_session.get(autre_id) == target_w and not capacite_enseignants.ordre_possible(
+                    session_by_id[autre_id], session, target_w
+                ):
+                    return False  # impossible à ordonner après son prédécesseur cette semaine-là
+            for autre_id in apres_ids:
+                if week_by_session.get(autre_id) == target_w and not capacite_enseignants.ordre_possible(
+                    session, session_by_id[autre_id], target_w
+                ):
+                    return False
         for key, cohort_ids in cohorts.items():
             if cohort_ids.intersection(session.group_ids):
                 if cohort_counts.get((key, target_w), 0) + duration > cohort_cap_for(session, target_w):
