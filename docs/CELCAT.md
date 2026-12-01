@@ -33,7 +33,7 @@ Un **robot d'envoi** la recopie ensuite dans Celcat, tout seul.
 | La séance a tous ses codes Celcat | Elle part. |
 | Un code manque (cours, salle, enseignant, groupe) | Elle est **bloquée** : elle ne part pas tant que le code n'est pas saisi. |
 | Le cours est marqué **sans code (voulu)** | Elle n'est **pas envoyée**, volontairement, sans rien bloquer. |
-| Une **règle d'envoi** la vise (WR100BU de Valérie Mariot, toute séance PTUT) | Elle part avec la catégorie, la remarque et le département de la règle ([§ 5](#5-règles-denvoi--wr100bu-et-ptut)). |
+| Une **règle d'envoi** la vise (WR100BU de VMA, toute séance PTUT) | Elle part avec la catégorie, la remarque et le département de la règle ([§ 5](#5-règles-denvoi--wr100bu-et-ptut)). |
 | La semaine n'est pas encore ouverte dans Celcat par l'équipe | Les **créations attendent**. Un admin peut autoriser la semaine. |
 | Une séance est retirée de l'appli | Son évènement Celcat est supprimé aussi (jamais un jour férié ni un évènement protégé). |
 | Celcat a un évènement **en trop** (qui ne vient pas de l'appli) | Rien n'est supprimé automatiquement. Un admin décide, après vérification. |
@@ -341,7 +341,7 @@ Deux règles, demandées par Kyllian Bresson le 01/10/2026 :
 
 | Règle | Séances visées | Catégorie | Remarque | Matière (module) |
 |---|---|---|---|---|
-| **WR100BU** (visite de la BU) | celles de Valérie Mariot (VMA, code 3696) | **[TD bénévole]** (TD 0 %, depuis le 12/10/2026 ; TD0 avant) | `WR100BU` | **aucune** : le code est inventé |
+| **WR100BU** (visite de la BU) | celles de VMA (VMA, code 3696) | **[TD bénévole]** (TD 0 %, depuis le 12/10/2026 ; TD0 avant) | `WR100BU` | **aucune** : le code est inventé |
 | **PTUT** | **toutes** les séances de type PTUT, quel que soit le cours | **Projet** (pondération 0) | `PTUT` | celle **du cours** si son code est connu, sinon aucune |
 
 Pour les deux : département **T_MMI T29** ; salle, groupe (classe) et enseignant de la séance.
@@ -458,7 +458,7 @@ Celcat contient plus que nos cours. Deux cas comptent pour nous (demande de Kyll
 
 - **une salle prise ailleurs** : l'amphi H.018 (« Amphi 3 MMI » dans Celcat) est réservable par l'administration,
   un autre département, ou pour un évènement saisi hors de l'appli ;
-- **un enseignant pris ailleurs** : le département TC programme Anthony Froli (AFR) le lundi de 10h00 à 12h30.
+- **un enseignant pris ailleurs** : le département TC programme AFR (AFR) le lundi de 10h00 à 12h30.
 
 L'appli relève ces occupations et les traite **comme une séance déjà placée** :
 
@@ -473,7 +473,7 @@ L'appli relève ces occupations et les traite **comme une séance déjà placée
 
 Messages au placement :
 
-> Enseignant indisponible — Anthony Froli est déjà programmé dans le département TC sur ce créneau (lundi 28/09, 10h00–12h30, Celcat).
+> Enseignant indisponible — AFR est déjà programmé dans le département TC sur ce créneau (lundi 28/09, 10h00–12h30, Celcat).
 >
 > Salle indisponible — H.018 est réservée dans Celcat sur ce créneau (administration, Conseil de département, mardi 29/09, 14h00–17h00).
 

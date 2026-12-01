@@ -34,7 +34,7 @@ function icsStamp(date: Date, hhmm: string): string {
   // DTSTART/DTEND qui dit au client quel décalage appliquer, et le
   // VTIMEZONE qui porte les deux bascules été/hiver. Sans lui, cette même
   // écriture était une heure FLOTTANTE, que Google lisait comme de l'UTC —
-  // les 2 heures d'écart signalées par David Annebicque le 29/08/2026.
+  // les 2 heures d'écart signalées par DAN le 29/08/2026.
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`;
 }
 

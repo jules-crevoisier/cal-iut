@@ -236,7 +236,7 @@ def _parse_availability_whitelist(entry: dict) -> tuple[set[tuple[int, int]], se
     Deux axes indépendants, combinés en ET quand les deux sont présents :
     - créneaux hebdomadaires récurrents -> `allowed_slots` ;
     - dates ponctuelles -> `allowed_dates` (cas du vacataire qui ne donne que
-      ses dates de venue, ex. Marc Nino).
+      ses dates de venue, ex. MNI).
     """
     allowed_slots: set[tuple[int, int]] = set()
     allowed_dates: set[date] = set()

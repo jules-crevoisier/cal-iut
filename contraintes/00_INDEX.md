@@ -72,14 +72,14 @@ explicitement et sont câblées dans `scripts/build_contraintes.py`
     plaçable. Le CSV source n'est PAS édité — une réexportation de la feuille
     Google écraserait la correction et on perdrait la trace de la décision.
     L'événement reste visible dans `10_dates_fixes.json > annules`.
-13. **WS501D : le plan d'Ariane Loizon est appliqué** (annule l'arbitrage 8),
+13. **WS501D : le plan d'ALO est appliqué** (annule l'arbitrage 8),
     via `data/config/sae_teacher_phases.yaml`. Il ne change pas les dates de la
     SAE (le fichier officiel fait toujours foi) mais dit QUI l'encadre quand,
     ce qui libère les autres créneaux de chaque enseignant :
     - FME du 19 au 22 octobre (10 TD) ;
     - **SLO du 19 au 23 octobre** (9 TD) — demandés à l'origine « entre le 26
       et le 30 octobre », semaine où l'IUT est fermé (pause de la Toussaint) et
-      pour laquelle `DATES SAE` n'a aucune fenêtre. **Ariane Loizon a confirmé
+      pour laquelle `DATES SAE` n'a aucune fenêtre. **ALO a confirmé
       le 26/08/2026** (via Kyllian Bresson) qu'il s'agissait de la semaine
       PRÉCÉDENTE. Contradiction close ;
     - FME et ALO du 12 novembre au 15 janvier (5 TD chacun).
@@ -102,7 +102,7 @@ explicitement et sont câblées dans `scripts/build_contraintes.py`
     janvier 2027) via `max_week_rules`. Les 8 premières semaines de présence
     BUT3-DEV-FC offrent 184 créneaux pour 173 créneaux de ressources : seule la
     SAE WSA501D a vocation à occuper février et mars.
-17. **Vœux EDT « projet Webdocumentaire »** (BUT2-DEV-FI S3, Anthony Rageul,
+17. **Vœux EDT « projet Webdocumentaire »** (BUT2-DEV-FI S3, ARA,
     `voeux EDT 2026-2027.pdf`) : WR308D CM + TD 1-3 en septembre, TP en
     décembre (fenêtres dures) ; WR304D / WR311D / WR301D bornés au **plancher**
     d'octobre seulement (`min_week: 4`). Pas de borne haute : le document est un
@@ -112,7 +112,7 @@ explicitement et sont câblées dans `scripts/build_contraintes.py`
 
 18. **WRA507D : répartition alternée** (retour utilisateur du 25/08/2026, après
     l'ajout de Jules Sabater à la maquette). Les 34 TD, partagés 17/17 entre
-    Barthélémy Tomasina et lui, alternent une séance sur deux
+    BTO et lui, alternent une séance sur deux
     (`course_scheduling_rules.yaml::teacher_distribution`) au lieu de former
     deux blocs contigus. **Non appliqué à WSA501D** : l'extension y avait été
     faite « par cohérence », sans demande ; mesurée sur 3 graines, elle

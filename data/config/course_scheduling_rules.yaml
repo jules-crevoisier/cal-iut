@@ -25,7 +25,7 @@ min_week_rules:
       n'avait pas donné de chiffre exact ("quelques semaines").
 
   # « voeux EDT 2026-2027.pdf » (projet Webdocumentaire, BUT2-DEV-FI S3,
-  # Anthony Rageul) — chronologie souhaitée :
+  # ARA) — chronologie souhaitée :
   #     sept.      WR308D CM + TD 1 à 3
   #     oct. nov.  WR304D, WR311D, WR301D
   #     déc.       WR308D TP 1 à 4
@@ -115,7 +115,7 @@ session_date_windows:
       décembre pour ce parcours, il ne reste sinon que deux jours utiles.
 
   # Séance CONJOINTE WRA505C (BUT3-CREACOM-FC) ∥ WS501D (BUT3-DEV-FI).
-  # Ariane Loizon (progression.json, 30/06/2026 ; repris dans le CSV
+  # ALO (progression.json, 30/06/2026 ; repris dans le CSV
   # CONTRAINTES ENSEIGNANTS) : « une séance où Fabrice a les DEV en WS501D et
   # où moi j'ai les Créa Comm en WRA505C en même temps ».
   #
@@ -142,17 +142,17 @@ session_date_windows:
       - 2027-01-07
       - 2027-01-08
     note: >
-      Séance conjointe avec la WS501D des DEV-FI (Ariane Loizon). Les 6 dates
+      Séance conjointe avec la WS501D des DEV-FI (ALO). Les 6 dates
       sont l'intersection des jours de SAE WS501D et des semaines de présence
       IUT des alternants CREACOM-FC, après le 12 novembre.
 
 # Ordre SOUPLE entre les enseignants d'un même module (cf. modèle
 # `CourseTeacherOrderRule`, `solver/objectives.py::add_course_teacher_order_penalties`).
 teacher_order_rules:
-  # Source : contrainte pédagogique d'Ariane Loizon (CSV CONTRAINTES
+  # Source : contrainte pédagogique d'ALO (CSV CONTRAINTES
   # ENSEIGNANTS) + "Maquette 2026 BUT3 S5-CREAMCOM-FC.docx" : "Commencer la
   # WRA505C avec essentiellement les créneaux de Ariane (ALO) au début de la
-  # ressource et plutôt ceux de Anthony Froli (AFR) à la fin." Partage 17/17
+  # ressource et plutôt ceux de AFR (AFR) à la fin." Partage 17/17
   # sur 34 TD.
   - course_code: WRA505C
     semestre: S5
@@ -226,7 +226,7 @@ solver_scheduled_sae:
 # Par défaut, chaque enseignant prend un bloc CONTIGU : sur un module partagé
 # 17/17, le premier assure les 17 premières séances et le second les 17
 # dernières. C'est ce qu'il faut quand les deux se relaient sur des parties
-# distinctes du programme (WRA505C : Ariane Loizon au début, Anthony Froli à la
+# distinctes du programme (WRA505C : ALO au début, AFR à la
 # fin — cf. `teacher_order_rules`). `mode: alterne` fait au contraire tourner
 # les enseignants séance après séance, à volume inchangé.
 teacher_distribution:
@@ -262,7 +262,7 @@ teacher_distribution:
       [sur la WRA507D], il faut donc découper les cours pour les attribuer au
       prof et si on peut faire en sorte d'alterner les profs entre les cours ce
       serait bien ». La maquette mise à jour partage les 34 TD en 17 pour
-      Barthélémy Tomasina (BTO) et 17 pour Jules Sabater (JSA) — auparavant BTO
+      BTO (BTO) et 17 pour Jules Sabater (JSA) — auparavant BTO
       les portait tous les 34. L'alternance aide aussi le solveur : BTO n'est
       disponible que le mercredi et le jeudi matin, un bloc de 17 séances
       consécutives lui demanderait de tout caser dans une demi-période.
@@ -274,6 +274,6 @@ teacher_distribution:
   # WRA507D — alors que la demande utilisateur ne portait que sur cette
   # dernière. Retirée le 26/08/2026 : mesurée sur 3 graines, elle ne rend rien
   # (4,3 semaines infaisables en séquentiel contre 4,7 en alterné, écart dans
-  # le bruit) et n'avait donc aucune justification. Barthélémy Tomasina n'étant
+  # le bruit) et n'avait donc aucune justification. BTO n'étant
   # disponible que le mercredi et le jeudi matin, disperser ses blocs de 3h sur
   # les 10 semaines de présence obligeait chacune à lui réserver son mercredi.

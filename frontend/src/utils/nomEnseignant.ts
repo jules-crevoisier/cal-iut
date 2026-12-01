@@ -9,7 +9,7 @@
  *
  * Règle : si certains mots sont entièrement en capitales et d'autres non, les
  * capitales sont le nom de famille (« Thomas CASTELLENGO ») ; sinon le premier
- * mot est le prénom et le reste le nom (« THOMAS PAVIE », « Marc Nino »).
+ * mot est le prénom et le reste le nom (« THOMAS PAVIE », « MNI »).
  */
 
 function casseNom(mot: string): string {

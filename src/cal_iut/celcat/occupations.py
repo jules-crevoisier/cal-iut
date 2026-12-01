@@ -7,7 +7,7 @@ pour vérifier les disponibilités des salles et des enseignants ». Deux cas :
    l'administration, un autre département ou pour un évènement saisi hors de
    l'outil : s'il est pris dans Celcat, il ne l'est pas pour nous ;
 2. un enseignant intervient dans plusieurs départements : si le département
-   TC programme Anthony Froli (AFR) le lundi de 10h00 à 12h30, le placer chez
+   TC programme AFR (AFR) le lundi de 10h00 à 12h30, le placer chez
    nous à ce moment-là est un conflit, et l'outil doit le dire.
 
 QUI LIT, QUI UTILISE. Celcat n'est joignable que par le VPN de l'URCA, monté
@@ -433,7 +433,7 @@ class RessourceSurveillee:
     type: str  # « salle » | « enseignant »
     code: str  # notre identifiant : « h018 », « AFR »
     celcat: str  # libellé (salle) ou code (enseignant) côté Celcat
-    libelle: str = ""  # « H.018 », « Anthony Froli »
+    libelle: str = ""  # « H.018 », « AFR »
     celcat_id: int | None = None
     noms_celcat: set[str] = field(default_factory=set)
     trouvee: bool = False

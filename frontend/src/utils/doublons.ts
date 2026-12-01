@@ -76,7 +76,7 @@ export function grouperDoublonsParSemaine(
   return groupes;
 }
 
-/** Libellé court d'un doublon pour une ligne de liste : « Marine Riguet —
+/** Libellé court d'un doublon pour une ligne de liste : « MRI —
  * WR101 / WR205 » (salle) ou « H.201 / H.203 — WR101 / WR205 » selon le
  * type — les deux matières en conflit, jamais un texte générique qui
  * forcerait à rouvrir la Vue Promo pour savoir de quoi il s'agit. */

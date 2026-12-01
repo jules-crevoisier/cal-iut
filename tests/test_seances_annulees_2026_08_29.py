@@ -1,7 +1,7 @@
 """Séances annulées : des heures qui n'auront pas lieu, et qui ne doivent
 pas revenir.
 
-Demande du 29/08/2026. Martial Martin, à propos des quatre derniers TD de
+Demande du 29/08/2026. MMA, à propos des quatre derniers TD de
 WR104 : « la dernière 1,5h de TD éparpillée le 25 janvier pour AB, le 18
 novembre pour CD, le 4 novembre pour EF, le 7 octobre pour GH ; le mieux est
 de les supprimer, je ne vais pas pouvoir en faire quelque chose. »

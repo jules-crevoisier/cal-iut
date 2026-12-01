@@ -1,6 +1,6 @@
 """Salle exclue du placement AUTOMATIQUE — retour utilisateur 22/09/2026 :
 « supprimer la BU du placement automatique des salles car elle est utilisée
-pour un seul module, celui de Valérie Mariot ». La BU (« BU / A.123 » dans
+pour un seul module, celui de VMA ». La BU (« BU / A.123 » dans
 Celcat) doit rester choisissable À LA MAIN et garder l'affectation qu'elle a
 déjà, mais ne plus jamais être proposée seule par le solveur ou par la
 résolution automatique de salle (placement/déplacement/création sans

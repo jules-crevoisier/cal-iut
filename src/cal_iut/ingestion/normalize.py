@@ -45,8 +45,8 @@ def _promo_group_id(groups: list[Group], parcours: str) -> str:
 # fait foi, qui ne reflète pas forcément l'ordre pédagogique réel). Donnée
 # jamais devinée : WRA505C — retour utilisateur (06/08/2026) : "la
 # progression de cette ressource impose de commencer essentiellement avec
-# les créneaux d'Ariane Loizon (ALO) au début, pour basculer sur les
-# créneaux d'Anthony Froli (AFR) sur la fin du module" — alors que la
+# les créneaux d'ALO (ALO) au début, pour basculer sur les
+# créneaux d'AFR (AFR) sur la fin du module" — alors que la
 # maquette source liste AFR avant ALO (ALO est pourtant le lead).
 _KNOWN_TEACHING_ORDER: dict[str, list[str]] = {
     "WRA505C": ["ALO", "AFR"],
@@ -352,7 +352,7 @@ def _merge_double_sessions(
     exactement).
 
     `rule.max_blocks` limite le NOMBRE de blocs formés, les autres séances
-    restant simples — ex. WRA308M (Marine Riguet) : 6 TD au total, mais seuls
+    restant simples — ex. WRA308M (MRI) : 6 TD au total, mais seuls
     "les 3 derniers TD à la suite" doivent former un bloc de 4h30, les TD 1 à 3
     gardant leur format 1h30 (`pair_from: end`, `slots_per_session: 3`,
     `max_blocks: 1`). Sans cette borne, les 6 TD auraient formé 2 blocs de

@@ -136,7 +136,7 @@ describe("PromoView carte de séance", () => {
     rendre();
     const table = screen.getByRole("table");
     const prof = within(table).getByText("T. Pavie");
-    expect(prof).toHaveAttribute("title", "Thomas Pavie");
+    expect(prof).toHaveAttribute("title", "TPA");
     expect(within(table).getByText("H.103")).toBeInTheDocument();
   });
 

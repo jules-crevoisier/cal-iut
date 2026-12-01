@@ -23,7 +23,7 @@ Public comme le reste des liens personnels (cf. `api/auth.py`) : une app
 d'agenda ne peut pas taper le mot de passe partagé à chaque resynchronisation
 périodique.
 
-FUSEAU HORAIRE (retour de David Annebicque, 29/08/2026 : « tu as un offset de
+FUSEAU HORAIRE (retour de DAN, 29/08/2026 : « tu as un offset de
 2 heures dans ton export ical ; en fait c'est ton UTC qui n'est pas
 configuré »). Les dates étaient écrites sans suffixe ni `TZID` : au sens de
 la RFC 5545 c'est une heure FLOTTANTE, que chaque client interprète à sa
@@ -365,7 +365,7 @@ def build_ics(
             # abonné garde la première version d'une fenêtre SAE : la
             # déplacer ou la raccourcir ne se voyait jamais chez ceux qui
             # l'avaient déjà reçue. C'est exactement le défaut corrigé le
-            # 29/08/2026 sur les séances (retour de David Annebicque), resté
+            # 29/08/2026 sur les séances (retour de DAN), resté
             # sur cette branche-ci parce qu'elle a été écrite après.
             f"SEQUENCE:{_sequence(it.updated_at)}",
             f"DTSTART;VALUE=DATE:{debut.strftime('%Y%m%d')}",

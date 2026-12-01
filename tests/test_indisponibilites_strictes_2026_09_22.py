@@ -1,4 +1,4 @@
-"""Indisponibilités FORTES de Romain Delon : non forçables.
+"""Indisponibilités FORTES de RDE : non forçables.
 
 Demande du 22/09/2026 :
 

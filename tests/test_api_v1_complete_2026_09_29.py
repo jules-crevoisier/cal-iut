@@ -412,7 +412,7 @@ def test_non_placees_d_un_enseignant_ramenees_au_code() -> None:
     payload = _payload(
         teacherLabels={"MRI": "MARINE RIGUET"},
         seancesNonPlacees=[{"id": "n", "code": "WR1", "nom": "", "type": "TD", "parcours": "", "groupes": [],
-                            "profs": ["Marine Riguet"]}],
+                            "profs": ["MRI"]}],
     )
     assert v1_vues.charges_enseignants(payload, None)[0]["nb_non_placees"] == 1
 

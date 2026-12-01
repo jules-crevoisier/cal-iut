@@ -2,10 +2,10 @@
 
 Demande du 22/09/2026, relayée par Jules Crevoisier :
 
-    « Pour l'instant le plus urgent est de me créer Marc Nino qui intervient
+    « Pour l'instant le plus urgent est de me créer MNI qui intervient
       jeudi & vendredi. »
 
-Marc Nino n'avait pourtant rien à créer : il figure dans la feuille officielle
+MNI n'avait pourtant rien à créer : il figure dans la feuille officielle
 des contraintes enseignants (disponibilités exclusives le jeudi 24 et le
 vendredi 25 septembre, entre autres), et son code Celcat est déjà dans
 `celcat.yaml`. Ce qui lui manquait, c'était de POUVOIR ÊTRE CHOISI.

@@ -11,7 +11,7 @@
 # RETIRÉE le 29/08/2026. Elle inversait WRA304M vers Jérôme Thomas (JTH) au
 # motif que la maquette distante se trompait. La situation s'est inversée :
 # retour de Kyllian Bresson, « JTH Jérôme Thomas est encore assigné sur le
-# module WRA304M, alors qu'il a quitté la formation. C'est ARA Anthony Rageul
+# module WRA304M, alors qu'il a quitté la formation. C'est ARA ARA
 # qui reprend ce module ». Vérifié à la source : `contraintes/maquette.json`
 # ET `contraintes_update/maquette.json` (octet pour octet identiques) donnent
 # tous deux ARA en responsable ET en intervenant. C'était donc CETTE

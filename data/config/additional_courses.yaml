@@ -29,7 +29,7 @@ courses:
       hors_service: false
     note: >
       Retour utilisateur (06/08/2026) : code "WR100BU" inventé par Kyllian
-      Bresson pour l'intervention de Valérie Mariot (BU), qui ne connaît
+      Bresson pour l'intervention de VMA (BU), qui ne connaît
       pas son code matière officiel — absent de l'export maquette distant,
       donc jamais écrasé par un re-fetch. Volume par étudiant : 3 TD
       (4h30). Volume enseignant : 12 TD (18h) = 3 séances x 4 groupes TD,

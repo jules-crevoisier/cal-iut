@@ -79,7 +79,7 @@ function lignesDeBase(): LigneAnnuaireEnseignant[] {
       code: "MNI",
       prenom: "Marc",
       nom: "NINO",
-      nom_complet: "Marc Nino",
+      nom_complet: "MNI",
       type: "vacataire",
       email: "marc.nino@exemple.fr",
       nb_seances: 12,
@@ -326,8 +326,8 @@ describe("Référence — Enseignants & vacataires", () => {
     const appels = stubServeur("edit");
     rendre("edit");
     await screen.findByText("BRESSON");
-    fireEvent.click(screen.getByRole("button", { name: "Modifier — Nom de Marc Nino (MNI)" }));
-    const nom = screen.getByRole("textbox", { name: "Nom de Marc Nino (MNI)" });
+    fireEvent.click(screen.getByRole("button", { name: "Modifier — Nom de MNI (MNI)" }));
+    const nom = screen.getByRole("textbox", { name: "Nom de MNI (MNI)" });
     fireEvent.change(nom, { target: { value: "Nino-Rossi" } });
     fireEvent.submit(nom.closest("form")!);
     await screen.findByText("NINO-ROSSI");
@@ -350,8 +350,8 @@ describe("Référence — Enseignants & vacataires", () => {
     await waitFor(() => expect(within(ligneDe("APE")).getAllByText("Vacataire").length).toBeGreaterThan(0));
 
     // « À préciser » : la saisie est retirée.
-    fireEvent.click(screen.getByRole("button", { name: "Modifier — Type de Marc Nino (MNI)" }));
-    const typeMni = screen.getByRole("combobox", { name: "Type de Marc Nino (MNI)" });
+    fireEvent.click(screen.getByRole("button", { name: "Modifier — Type de MNI (MNI)" }));
+    const typeMni = screen.getByRole("combobox", { name: "Type de MNI (MNI)" });
     fireEvent.change(typeMni, { target: { value: "" } });
     fireEvent.submit(typeMni.closest("form")!);
     await waitFor(() => expect(appels.some((a) => a.methode === "DELETE" && a.url === "/reference/enseignants/MNI/type")).toBe(true));
@@ -361,8 +361,8 @@ describe("Référence — Enseignants & vacataires", () => {
     const appels = stubServeur("edit");
     rendre("edit");
     await screen.findByText("BRESSON");
-    fireEvent.click(screen.getByRole("button", { name: "Ajouter — Téléphone de Marc Nino (MNI)" }));
-    const champ = screen.getByRole("textbox", { name: "Téléphone de Marc Nino (MNI)" });
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter — Téléphone de MNI (MNI)" }));
+    const champ = screen.getByRole("textbox", { name: "Téléphone de MNI (MNI)" });
     expect(champ).toHaveAttribute("inputmode", "tel");
     fireEvent.change(champ, { target: { value: "06 12" } });
     fireEvent.submit(champ.closest("form")!);
@@ -427,7 +427,7 @@ describe("Référence — Enseignants & vacataires", () => {
     stubServeur("edit");
     const { setRoute } = rendre("edit");
     await screen.findByText("BRESSON");
-    fireEvent.click(screen.getByRole("button", { name: "Voir la fiche de Marc Nino" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voir la fiche de MNI" }));
     expect(setRoute).toHaveBeenCalledWith({ vue: "prof", prof: "MNI" });
   });
 

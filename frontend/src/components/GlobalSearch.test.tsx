@@ -9,7 +9,7 @@ import { catalogRoom, emptyPayload } from "../test/payloadFixture";
 import { GlobalSearch } from "./GlobalSearch";
 
 const payload = emptyPayload({
-  teacherLabels: { KBR: "Kyllian Bresson", MRI: "Marine Riguet" },
+  teacherLabels: { KBR: "Kyllian Bresson", MRI: "MRI" },
   rooms: [catalogRoom("H201", { label: "H.201" })],
 });
 

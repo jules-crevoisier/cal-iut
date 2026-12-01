@@ -853,7 +853,7 @@ def test_la_semaine_type_d_un_enseignant_se_regle_a_l_ecran(admin):
 
 
 def test_une_liste_de_creneaux_possibles_ne_s_elargit_pas_a_l_ecran(admin):
-    # Kévin Ngo déclare les créneaux où il PEUT venir : tout le reste est fixe.
+    # KNG déclare les créneaux où il PEUT venir : tout le reste est fixe.
     kng = _semaine(admin, "KNG")
     assert kng["fixes"] and all(c in kng["origine"] for c in kng["fixes"])
     moins = [c for c in kng["origine"] if c != kng["fixes"][0]]

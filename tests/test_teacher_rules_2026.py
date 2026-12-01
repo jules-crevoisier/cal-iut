@@ -7,8 +7,8 @@ contraintes machine :
 1. les colonnes DISPONIBILITÉS lues comme LISTE BLANCHE dure (jours non listés
    interdits) — sans quoi un enseignant qui ne déclare aucune indisponibilité
    mais n'est là que 3 jours restait plaçable les 5 ;
-2. les indisponibilités à parité de semaine (Thomas Castellengo) ;
-3. le regroupement mensuel des interventions (Anthony Rageul, Justine Hussenet).
+2. les indisponibilités à parité de semaine (TCA) ;
+3. le regroupement mensuel des interventions (ARA, Justine Hussenet).
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ def _days(starts: set[int]) -> set[tuple[int, int]]:
 
 def test_vbu_is_restricted_to_his_three_declared_days():
     """
-    Valentin Burette ne déclare AUCUNE indisponibilité, seulement « lundi,
+    VBU ne déclare AUCUNE indisponibilité, seulement « lundi,
     mardi, mercredi toute la journée » en disponibilités. Sans liste blanche il
     restait plaçable jeudi et vendredi.
     """
@@ -97,7 +97,7 @@ def test_vbu_is_restricted_to_his_three_declared_days():
 
 def test_kng_thursday_is_afternoon_only():
     """
-    Kévin Ngo : « Jeudi : Disponible 14h ». La plage horaire des EXPLICATIONS
+    KNG : « Jeudi : Disponible 14h ». La plage horaire des EXPLICATIONS
     affine le « toute la journée » de la colonne DISPONIBILITÉS — le jeudi
     matin ne doit pas être ouvert, le jeudi après-midi doit l'être.
     """
@@ -114,7 +114,7 @@ def test_kng_thursday_is_afternoon_only():
 
 def test_mni_is_restricted_to_his_ten_dates():
     """
-    Marc Nino ne donne que des dates de venue (vacataire). Liste blanche dure :
+    MNI ne donne que des dates de venue (vacataire). Liste blanche dure :
     hors de ces jours, aucun créneau ne doit rester ouvert.
     """
     teacher = TEACHERS["MNI"]

@@ -191,7 +191,7 @@ def _quand(e: dict) -> str:
 
 def nom_enseignant(state, code: str, e: dict | None = None) -> str:
     """« Prénom Nom » comme partout dans l'appli, sinon le nom Celcat
-    remis à l'endroit (« FROLI Anthony » -> « Anthony Froli »), sinon le code."""
+    remis à l'endroit (« FROLI Anthony » -> « AFR »), sinon le code."""
     cle = ("noms", id(getattr(state, "sessions", None)), len(getattr(state, "sessions", []) or []))
     with _verrou:
         noms = _cache.get("noms") if _cache.get("noms_cle") == cle else None
@@ -235,7 +235,7 @@ def _est_sigle(dep: str) -> bool:
 
 
 def message_enseignant(nom: str, e: dict) -> str:
-    """« Enseignant indisponible — Anthony Froli est déjà programmé dans le
+    """« Enseignant indisponible — AFR est déjà programmé dans le
     département TC sur ce créneau (lundi 28/09, 10h00–12h30, Celcat). »"""
     dep = str(e.get("departement") or "").strip()
     if _est_sigle(dep):

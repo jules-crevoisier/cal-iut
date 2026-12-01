@@ -13,20 +13,20 @@ Les écritures d'essai se font dans `URCA_FORMATION` (base d'entraînement). La 
 
 **Sommaire**
 
-- [Envoi sans module (WR100BU / Valérie Mariot)](#envoi-sans-module-wr100bu--valérie-mariot)
+- [Envoi sans module (WR100BU / VMA)](#envoi-sans-module-wr100bu--valérie-mariot)
 - [Séances PTUT (catégorie Projet)](#séances-ptut-catégorie-projet)
 - [Occupations hors MMI](#occupations-hors-mmi)
 
 ---
 
-## Envoi sans module (WR100BU / Valérie Mariot)
+## Envoi sans module (WR100BU / VMA)
 
 Demande de Kyllian Bresson (01/10/2026). WR100BU (visite de la BU) est un code **inventé** : Celcat n'a pas de matière en face.
-Les interventions de Valérie Mariot doivent quand même partir dans Celcat, ainsi :
+Les interventions de VMA doivent quand même partir dans Celcat, ainsi :
 
 | Champ Celcat | Valeur attendue |
 |---|---|
-| Enseignant | Valérie Mariot, code **3696** |
+| Enseignant | VMA, code **3696** |
 | Type d'évènement (catégorie) | **[TD bénévole]** (TD 0 %), pas « [TD] » — **changé le 12/10/2026** (Jules), c'était TD0 lors des essais ci-dessous |
 | Salle | celle de la séance dans l'appli (H.101 sur le planning actuel) |
 | Classe (groupe) | le groupe de la séance (ex. « BUT MMI S1 TD AB - 2024 ») |
@@ -125,7 +125,7 @@ Canari (3), bloc « Relu dans Celcat » :
 | `departement` | `T_MMI T29` |
 | `remarque (notes)` | `WR100BU - WR100BU-S1-TD-1-but1-td-ab` |
 | `session_id lu dans notes` | `WR100BU-S1-TD-1-but1-td-ab` |
-| `enseignants` | Valérie Mariot (code 3696) |
+| `enseignants` | VMA (code 3696) |
 | `salles` | `H.101` (ou la salle de la séance) |
 | `groupes` | le groupe TD AB |
 | `matieres` | `[]` (aucune) |
@@ -136,7 +136,7 @@ Puis « Suppression : supprimé, absent à la relecture ». Code de sortie 0.
 Dans l'inspecteur Celcat (pendant `--attendre`) :
 
 - **Détails** : catégorie **TD0**, département **T_MMI T29** ;
-- **Ressources** : la salle, le groupe, Valérie Mariot, **Matières [0]** ;
+- **Ressources** : la salle, le groupe, VMA, **Matières [0]** ;
 - **Remarques et personnaliser** : `WR100BU - WR100BU-S1-TD-1-but1-td-ab` dans « Remarques ».
 
 ### 4. Points incertains à vérifier dans Celcat
@@ -162,7 +162,7 @@ Dans l'inspecteur Celcat (pendant `--attendre`) :
 Contexte : dépôt cal-iut (FastAPI + SQLite dans src/cal_iut/, React dans frontend/). Je suis sur mon PC,
 VPN de l'université CONNECTÉ, fichier .env rempli (CELCAT_URL, CELCAT_UTILISATEUR, CELCAT_MOT_DE_PASSE).
 
-But : finir la mise au point de « l'envoi sans module » de WR100BU (visite de la BU, Valérie Mariot,
+But : finir la mise au point de « l'envoi sans module » de WR100BU (visite de la BU, VMA,
 code Celcat 3696), demandé par Kyllian Bresson le 01/10/2026. Dans Celcat, chaque séance doit avoir :
 enseignant 3696, catégorie TD0, salle et groupe de la séance, AUCUNE matière, remarque « WR100BU - <id> »,
 département T_MMI T29.
@@ -572,7 +572,7 @@ Premier relevé de production (02/10, 12h20) : 5 réservations écartées, H.018
 **Effet sur le planning de production**, simulé avant l'activation (2 557 séances placées, lecture seule) :
 **11 séances** en conflit avec une occupation hors MMI, toutes plausibles —
 A.018 prise par CJ ou TC en même temps qu'un CM (7), H.018 prise par CJ le lundi 11/01 (1),
-Régis Huez (2), Kyllian Bresson (1) et Anthony Froli (1) programmés dans un autre département.
+RHU (2), Kyllian Bresson (1) et AFR (1) programmés dans un autre département.
 Elles apparaissent dans **À traiter → Conflits Celcat (salle / enseignant)** (à corriger depuis le 09/10/2026). Les 255 séances créées dans l'appli
 (hors maquette) n'ont pas pu être simulées.
 
@@ -581,7 +581,7 @@ ABE, ADH, AGU, APA, CDE, CMA, CPI, ECO, ENO, GDO, GDR, GLS, JLA, JPI, JSL, MGL, 
 Leurs occupations ne peuvent pas être lues, et leurs séances ne peuvent pas partir dans Celcat. À signaler à Kyllian.
 
 **Fixture de test** (étape 5) : `tests/fixtures/celcat_occupations_releve.json`, 22 évènements du relevé réel
-(H.018, les deux amphis partagés, Anthony Froli), personnel des autres départements remplacé, auteurs des saisies retirés.
+(H.018, les deux amphis partagés, AFR), personnel des autres départements remplacé, auteurs des saisies retirés.
 `tests/test_occupations_releve_reel_2026_10_02.py` la rejoue sans réseau.
 
 Pas fait : la comparaison ligne à ligne avec l'emploi du temps **affiché** dans Celcat (étape 3 du prompt).

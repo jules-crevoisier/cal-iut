@@ -39,7 +39,7 @@ rules:
     note: "Confirmé (retour utilisateur) : CM2+CM3 WR106 (éval fin de semestre) = bloc de 3h en amphi, CM1 reste seul."
 
   # WRA308M (Écriture multimédia et narration, BUT2-CREACOM-FC) : 6 TD au
-  # total. Retour Marine Riguet : "prévoir les 3 derniers TD à la suite (sur
+  # total. Retour MRI : "prévoir les 3 derniers TD à la suite (sur
   # une matinée ou une après-midi) pour que je puisse proposer une activité
   # notée aux étudiants sur 4h30". `max_blocks: 1` est indispensable : sans
   # lui, `pair_from: end` collerait AUSSI les TD 1-2-3 en un second bloc de
@@ -49,7 +49,7 @@ rules:
     slots_per_session: 3
     pair_from: end
     max_blocks: 1
-    note: "Confirmé (Marine Riguet) : les 3 derniers TD WRA308M = 1 bloc de 4h30 (activité notée)."
+    note: "Confirmé (MRI) : les 3 derniers TD WRA308M = 1 bloc de 4h30 (activité notée)."
 
   # WSA501D (SAE "Développer pour le web / Concevoir un dispositif interactif",
   # BUT3-DEV-FC) : 34 TD au volume. Retour utilisateur (25/08/2026) : « on fait

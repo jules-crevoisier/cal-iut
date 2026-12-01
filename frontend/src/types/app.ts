@@ -360,7 +360,7 @@ export interface ConflitOccupationExterne {
   message: string;
   /** Les champs de `message`, un par un (vue « Occupé ailleurs », 02/10/2026).
    *  Absents d'un serveur plus ancien : la vue retombe alors sur `message`. */
-  /** « Anthony Froli », « H.018 (Amphi MMI) ». */
+  /** « AFR », « H.018 (Amphi MMI) ». */
   ressource_libelle?: string;
   /** Date et heures RÉELLES de l'occupation dans Celcat (« 2026-10-08 », « 08:00 »). */
   date?: string;

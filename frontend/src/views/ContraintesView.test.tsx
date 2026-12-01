@@ -22,7 +22,7 @@ const payload = emptyPayload({
         { date: "2026-10-01", course_code: "WR110", reason: "sae_supervision" },
       ],
     }),
-    catalogTeacher("MRI", "Marine Riguet"),
+    catalogTeacher("MRI", "MRI"),
   ],
 });
 
@@ -47,9 +47,9 @@ describe("ContraintesView", () => {
   it("hides teachers without constraint until asked, and opens a teacher's view on click", () => {
     const setRoute = vi.fn();
     render(<ContraintesView payload={payload} setRoute={setRoute} />);
-    expect(screen.queryByText("Marine Riguet")).not.toBeInTheDocument();
+    expect(screen.queryByText("MRI")).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText(/Afficher aussi 1 enseignant sans contrainte/));
-    expect(screen.getByText("Marine Riguet")).toBeInTheDocument();
+    expect(screen.getByText("MRI")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Kyllian Bresson"));
     expect(setRoute).toHaveBeenCalledWith({ vue: "prof", prof: "KBR" });
   });

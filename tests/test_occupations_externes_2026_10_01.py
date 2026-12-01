@@ -8,7 +8,7 @@ Sans Celcat réel : les relevés sont construits sur la FORME des réponses
 `rpc.CHAMPS_CLIENT` pour `deptName`), servis par `occupations.PageSimulee`.
 
 Trois évènements de référence :
-- un cours du département TC avec Anthony Froli (AFR), lundi 10h00-12h30 ;
+- un cours du département TC avec AFR (AFR), lundi 10h00-12h30 ;
 - une réunion de l'administration dans H.018 (« Amphi 3 MMI ») ;
 - un de NOS évènements (notes = identifiant de séance) — à ignorer.
 """
@@ -266,8 +266,8 @@ def test_creneaux_chevauches(debut, fin, attendu) -> None:
 
 def test_message_exact_enseignant_et_salle() -> None:
     e = {"date": "2026-09-28", "debut": "10:00", "fin": "12:30", "departement": "TC"}
-    assert oe.message_enseignant("Anthony Froli", e) == (
-        "Enseignant indisponible — Anthony Froli est déjà programmé dans le département TC sur ce créneau "
+    assert oe.message_enseignant("AFR", e) == (
+        "Enseignant indisponible — AFR est déjà programmé dans le département TC sur ce créneau "
         "(lundi 28/09, 10h00–12h30, Celcat)."
     )
     r = {"date": "2026-09-29", "debut": "14:00", "fin": "17:00", "departement": "", "intitule": "Conseil"}
@@ -291,13 +291,13 @@ def _ecrire_releve(*, age_heures: float = 1.0, evenements: list[dict] | None = N
         "version": 1, "releve_le": releve_le, "base": "URCA_2026",
         "periode": {"du": "2026-09-28", "au": "2027-07-31"},
         "ressources": [
-            {"type": "enseignant", "code": "AFR", "libelle": "Anthony Froli", "celcat": "37948",
+            {"type": "enseignant", "code": "AFR", "libelle": "AFR", "celcat": "37948",
              "celcat_id": AFR_ID, "trouvee": True},
             {"type": "salle", "code": "h018", "libelle": "H.018 (Amphi MMI)", "celcat": "Amphi 3 MMI",
              "celcat_id": AMPHI_ID, "trouvee": True},
         ],
         "evenements": evenements if evenements is not None else [
-            {"type": "enseignant", "code": "AFR", "libelle": "Anthony Froli", "date": LUNDI.isoformat(),
+            {"type": "enseignant", "code": "AFR", "libelle": "AFR", "date": LUNDI.isoformat(),
              "debut": "10:00", "fin": "12:30", "departement": "TC", "departement_nom": "T_TC T27",
              "categorie": "[CM]", "intitule": "Marketing digital", "groupes": ["BUT TC S1 CM - 2026"],
              "enseignants": ["FROLI Anthony"], "salles": ["A.101"], "event_id": 1950001},
@@ -371,7 +371,7 @@ def client(etat, db_isole) -> TestClient:
 
 
 MESSAGE_AFR = (
-    "Enseignant indisponible — Anthony Froli est déjà programmé dans le département TC sur ce créneau "
+    "Enseignant indisponible — AFR est déjà programmé dans le département TC sur ce créneau "
     f"(lundi {LUNDI.strftime('%d/%m')}, 10h00–12h30, Celcat)."
 )
 
@@ -498,7 +498,7 @@ def test_a_traiter_et_parite_v1(client, etat) -> None:
     # 09/10/2026 (tâche 15) : un conflit Celcat est « à corriger », nommé par
     # la ressource prise, et dit ce qui l'occupe dans Celcat.
     assert point["gravite"] == "a_corriger" and point["source"] == "celcat" and point["type_doublon"] == "enseignant"
-    assert point["cle"] == "oe|td-afr|enseignant|AFR" and point["titre"] == "Anthony Froli"
+    assert point["cle"] == "oe|td-afr|enseignant|AFR" and point["titre"] == "AFR"
     assert point["detail"] == (
         "Séance MMI : WR101 — Culture numérique · Dans Celcat : département TC, Marketing digital, 10h00–12h30")
     nature = next(n for n in corps["natures"] if n["id"] == "occupation-externe")
@@ -514,9 +514,9 @@ CONFLIT = {
     "seance_id": "td-afr", "course_code": "WR101", "nom": "Culture numérique", "type": "TD",
     "semaine": 9, "jour": 0, "creneau": 1, "groupes": ["but1-td-ab"], "enseignants": ["AFR"],
     "ressource_type": "enseignant", "ressource": "AFR",
-    "message": "Enseignant indisponible — Anthony Froli est déjà programmé dans le département TC sur ce créneau "
+    "message": "Enseignant indisponible — AFR est déjà programmé dans le département TC sur ce créneau "
                "(lundi 09/11, 10h00–12h30, Celcat).",
-    "ressource_libelle": "Anthony Froli", "date": "2026-11-09", "debut": "10:00", "fin": "12:30",
+    "ressource_libelle": "AFR", "date": "2026-11-09", "debut": "10:00", "fin": "12:30",
     "departement": "TC", "categorie": "[CM]", "intitule": "Marketing digital",
 }
 
@@ -525,7 +525,7 @@ def test_forme_du_point_comme_le_frontend() -> None:
     payload = {"groupParcours": {"but1-td-ab": "BUT1"}, "occupationsExternes": {"conflits": [CONFLIT]}}
     assert v1_vues.points_a_traiter(payload) == [{
         "nature": "occupation-externe", "gravite": "a_corriger", "cle": "oe|td-afr|enseignant|AFR",
-        "titre": "Anthony Froli",
+        "titre": "AFR",
         "detail": "Séance MMI : WR101 — Culture numérique · Dans Celcat : département TC, Marketing digital, 10h00–12h30",
         "semaine": 9, "jour": 0, "creneau": 1,
         "parcours": ["BUT1"], "enseignants": ["AFR"], "nombre": 1, "seance_id": "td-afr",
@@ -561,7 +561,7 @@ def test_api_v1_occupations_externes_etag(client) -> None:
     assert corps["total"] == 1 and corps["perime"] is False
     o = corps["occupations"][0]
     assert (o["libelle"], o["semaine"], o["jour"], o["creneaux"], o["departement"]) == (
-        "Anthony Froli", SEMAINE, 0, [1, 2], "TC")
+        "AFR", SEMAINE, 0, [1, 2], "TC")
     assert client.get("/api/v1/occupations-externes?ressource=AFR",
                       headers={"If-None-Match": r.headers["etag"]}).status_code == 304
 
@@ -728,7 +728,7 @@ def test_un_conflit_porte_ses_champs_separes(client, etat) -> None:
     afr = conflits["td-afr"]
     assert afr["message"] == MESSAGE_AFR
     assert {
-        "ressource_libelle": "Anthony Froli", "date": LUNDI.isoformat(), "debut": "10:00", "fin": "12:30",
+        "ressource_libelle": "AFR", "date": LUNDI.isoformat(), "debut": "10:00", "fin": "12:30",
         "departement": "TC", "categorie": "[CM]", "intitule": "Marketing digital",
     }.items() <= afr.items()
     salle = conflits["cm-kbr"]

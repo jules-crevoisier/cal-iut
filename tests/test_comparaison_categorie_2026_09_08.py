@@ -1,6 +1,6 @@
 """Une catégorie d'évènement fausse est un ÉCART, pas une concordance.
 
-Signalement de David Annebicque, relayé par Jules le 08/09/2026 :
+Signalement de DAN, relayé par Jules le 08/09/2026 :
 
     « Attention, ce qui est dans Celcat est faux ! Les TD sont aléatoirement
       indiqués en TD ou en CM dans le type de cours (premier onglet), ça
@@ -107,7 +107,7 @@ def test_un_td_etiquete_td_reste_identique() -> None:
 
 
 def test_un_cm_etiquete_tp_est_un_ecart() -> None:
-    """L'autre sens, signalé le même jour : « CM WR118 de Philippe Villain
+    """L'autre sens, signalé le même jour : « CM WR118 de PVI
     est encore en catégorie [TP] alors qu'il devrait être en [CM] »."""
     placement = _Placement("WR118-S1-CM-1")
 

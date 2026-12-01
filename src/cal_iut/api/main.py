@@ -1570,7 +1570,7 @@ def _calculer_payload_app_state(state: object | None = None) -> dict[str, object
     # séance. `build_payload` ne listait que les codes vus dans les
     # placements : un vacataire qui n'enseigne encore rien n'apparaissait
     # donc pas dans « Nouvelle séance », et on ne pouvait pas lui créer sa
-    # première séance. Demande du 22/09/2026 pour Marc Nino, pourtant déclaré
+    # première séance. Demande du 22/09/2026 pour MNI, pourtant déclaré
     # dans la feuille officielle avec ses disponibilités.
     #
     # Complété ICI plutôt que dans `build_payload` : c'est l'écran React qui
@@ -3677,7 +3677,7 @@ def _indisponibilites_strictes(state: object, session: object, week: int, day: i
     `force` ne lève PAS (cf. `TeacherDateSlotRule.stricte`).
 
     Demande du 22/09/2026 : « en contrainte forte les indisponibilités de
-    Romain Delon […] il faut que dans l'interface on fasse en sorte que l'on
+    RDE […] il faut que dans l'interface on fasse en sorte que l'on
     ne puisse pas placer des séances de RDE à ces dates »."""
     codes = getattr(session, "teacher_codes", None) or []
     if not codes or not state.teacher_availability:
@@ -4498,7 +4498,7 @@ def creer_salle(body: CreateRoomRequest) -> RoomMeta:
 def modifier_salle(room_id: str, body: UpdateRoomRequest) -> RoomMeta:
     """Modifie une salle EXISTANTE — retour utilisateur 22/09/2026 :
     « supprimer la BU du placement automatique des salles car elle est
-    utilisée pour un seul module, celui de Valérie Mariot ». Fonctionne pour
+    utilisée pour un seul module, celui de VMA ». Fonctionne pour
     une salle du bâtiment (`rooms.yaml`) COMME pour une salle personnalisée
     (créée depuis l'interface) — `custom_rooms.set_room_override` choisit lui
     même où persister selon le cas (cf. sa docstring), `rooms.yaml` n'est

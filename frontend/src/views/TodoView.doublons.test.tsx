@@ -96,7 +96,7 @@ describe("TodoView — doublons salle / enseignant", () => {
       ok: true,
       doublons: [
         doublon({
-          type: "enseignant", ressource: "Marine Riguet",
+          type: "enseignant", ressource: "MRI",
           seances: [
             { session_id: "a", course_code: "WR101", groupes: ["g1"], salle: null, enseignants: ["MRI"] },
             { session_id: "b", course_code: "WR205", groupes: ["g2"], salle: null, enseignants: ["MRI"] },
@@ -105,7 +105,7 @@ describe("TodoView — doublons salle / enseignant", () => {
       ],
     });
     render(<TodoView payload={payload} setRoute={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText("Marine Riguet")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("MRI")).toBeInTheDocument());
     expect(screen.getByText("enseignant")).toBeInTheDocument();
   });
 

@@ -133,7 +133,7 @@ rooms:
     label: H.103 (Anglais)
     capacity: 36
     room_type: tp_anglais
-    equipment: [ilots]  # 6 îlots, salle attitrée Thomas Pavie tous parcours/semestres
+    equipment: [ilots]  # 6 îlots, salle attitrée TPA tous parcours/semestres
 
   - id: h104
     label: H.104
@@ -273,7 +273,7 @@ rooms:
 # listée ici reste choisie par CETTE règle même si `placement_auto: false` la
 # retire de tout autre choix automatique (« explicite bat le drapeau », cf.
 # `Room.placement_auto` plus haut). Exemple : une règle dédiée au module de
-# Valérie Mariot pourrait porter `preferred_room_ids: [bu]` pour continuer à lui
+# VMA pourrait porter `preferred_room_ids: [bu]` pour continuer à lui
 # affecter la BU même si celle-ci est sortie du placement automatique général.
 room_assignment_rules:
   # -- Défauts génériques --
@@ -348,7 +348,7 @@ room_assignment_rules:
     preferred_room_types: [standard]
     fallback_room_types: [studio_av, tp_mac]
 
-  # -- WR104 (Culture numérique) : Martial Martin seul, pool 1er étage --
+  # -- WR104 (Culture numérique) : MMA seul, pool 1er étage --
   - course_code_patterns: ["WR104", "WR204"]
     session_types: [TD]
     preferred_room_types: [standard]

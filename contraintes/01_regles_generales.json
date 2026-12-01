@@ -105,8 +105,8 @@
       "regle": "1ere lettre du prenom + 2 premieres lettres du nom de famille",
       "exemple": {
         "Kyllian Bresson": "KBR",
-        "Thomas Pavie": "TPA",
-        "Florent Libbrecht": "FLI"
+        "TPA": "TPA",
+        "FLI": "FLI"
       },
       "gestion_doublon": "ajouter une lettre supplementaire en cas de collision"
     }

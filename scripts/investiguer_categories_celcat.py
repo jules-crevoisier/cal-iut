@@ -1,7 +1,7 @@
 """Relève en direct (lecture seule) la liste complète des catégories
 d'événement Celcat (`TYPE_CATEGORIES_EVENEMENT` = 618) — sert à confirmer
 le libellé exact et l'`event_cat_id` de « TD0 » (vue mais jamais utilisée,
-cf. docs/CELCAT.md), avant de l'utiliser pour WR100BU (Valérie Mariot, BU).
+cf. docs/CELCAT.md), avant de l'utiliser pour WR100BU (VMA, BU).
 
     python scripts/investiguer_categories_celcat.py --vpn --base URCA_2026
 """

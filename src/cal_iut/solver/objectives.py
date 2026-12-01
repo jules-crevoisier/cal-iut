@@ -328,7 +328,7 @@ def add_teacher_monthly_clustering_penalties(
 ) -> list[cp_model.LinearExprT]:
     """
     Regroupe les interventions d'un enseignant sur peu de semaines par mois
-    civil — ex. Anthony Rageul (ARA) : « regrouper ses cours sur une ou deux
+    civil — ex. ARA (ARA) : « regrouper ses cours sur une ou deux
     semaines successives par mois » (contrainte géographique), Justine Hussenet
     (JHU) : « condenser les interventions » (elle n'est plus basée à Troyes).
 
@@ -444,7 +444,7 @@ def add_course_teacher_order_penalties(
     """
     Ordre SOUPLE entre les enseignants d'un même module — ex. WRA505C : « la
     progression impose de commencer essentiellement avec les créneaux d'Ariane
-    Loizon au début de la ressource, pour basculer sur ceux d'Anthony Froli sur
+    Loizon au début de la ressource, pour basculer sur ceux d'AFR sur
     la fin » (34 TD partagés 17/17).
 
     Comparaison de la position MOYENNE des séances de chaque enseignant, par

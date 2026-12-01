@@ -15,7 +15,7 @@ qu'aucune : elle enverrait corriger des séances qui vont bien.
 QUATRE VERDICTS, parce que trois ne suffisent pas. « Présent des deux côtés »
 ne dit rien d'utile : c'est justement quand la séance existe de part et
 d'autre MAIS à des endroits différents qu'il faut agir. C'est le cas du CM de
-Régis Huez — déplacé à 15h30 dans cal-iut, resté à 14h dans Celcat pendant
+RHU — déplacé à 15h30 dans cal-iut, resté à 14h dans Celcat pendant
 des jours sans que rien ne le signale.
 """
 
@@ -227,7 +227,7 @@ def _ecarts(
     enseignants_celcat: dict[str, str] | None = None,
 ) -> list[str]:
     ecarts: list[str] = []
-    # LA CATÉGORIE D'ÉVÈNEMENT, signalée par David Annebicque le 05/09/2026 :
+    # LA CATÉGORIE D'ÉVÈNEMENT, signalée par DAN le 05/09/2026 :
     # « les TD sont aléatoirement indiqués en TD ou en CM dans le type de
     # cours, ça casse la synchro et ça posera souci sur OMEGA ». Elle n'était
     # pas comparée : six TD étiquetés [CM] en production (WR101, WR106,
@@ -252,7 +252,7 @@ def _ecarts(
         if notre_type and type_celcat and notre_type != type_celcat:
             ecarts.append("catégorie")
     # UN COURS SUR DEUX SALLES. Signalé par Kyllian Bresson le 08/09/2026 :
-    # « Thomas Castellengo est sur deux salles ». Sur l'interface Celcat, une
+    # « TCA est sur deux salles ». Sur l'interface Celcat, une
     # salle glissée sans Maj s'AJOUTE à l'ancienne au lieu de la remplacer.
     #
     # Le relevé ne rapportait que la première salle, si bien qu'un tel

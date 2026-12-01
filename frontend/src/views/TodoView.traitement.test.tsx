@@ -24,7 +24,7 @@ const payload = emptyPayload({
   ],
   groupLabels: { g1: "TP A" },
   groupParcours: { g1: "BUT1" },
-  teacherLabels: { KBR: "Kyllian Bresson", MRI: "Marine Riguet" },
+  teacherLabels: { KBR: "Kyllian Bresson", MRI: "MRI" },
   seancesNonPlacees: [
     { id: "np1", code: "WR106", nom: "Expression", type: "CM", parcours: "BUT1", groupes: ["Promo"], profs: ["MARINE RIGUET"] },
   ],
@@ -41,7 +41,7 @@ const payload = emptyPayload({
         { week: 1, day: 3, slot: 2, course_code: "WR103", reason: "declared" },
       ],
     }),
-    catalogTeacher("MRI", "Marine Riguet", {
+    catalogTeacher("MRI", "MRI", {
       violations: [
         { date: "2026-09-22", course_code: "WR110", reason: "sae_supervision" },
         { date: "2026-09-22", course_code: "WR110", reason: "sae_supervision" },
@@ -115,7 +115,7 @@ describe("TodoView — liste traitable", () => {
     const { unmount } = render(<TodoView payload={payload} setRoute={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Enseignant"), { target: { value: "MRI" } });
 
-    // KBR disparaît ; la séance non placée de Marine Riguet (nom en capitales) reste.
+    // KBR disparaît ; la séance non placée de MRI (nom en capitales) reste.
     expect(within(section("Indisponibilités enseignant non respectées")).queryByText("WR101")).not.toBeInTheDocument();
     expect(within(section("Séances non placées")).getByText("WR106 — Expression")).toBeInTheDocument();
 

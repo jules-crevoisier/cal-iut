@@ -598,7 +598,7 @@ def assign_weeks(
     # où chaque enseignant tombe sur ses propres créneaux. Les deux ne sont pas
     # équivalents : mesuré le 26/08/2026, 8 semaines sur 24 étaient prouvées
     # infaisables en 0,1 s alors qu'AUCUNE ressource n'y dépassait son plafond.
-    # Exemple isolé : la cohorte BUT3-DEV-FC seule tient, Barthélémy Tomasina
+    # Exemple isolé : la cohorte BUT3-DEV-FC seule tient, BTO
     # seul tient, mais pas les deux — ses blocs de 3h, cantonnés au mercredi et
     # au jeudi matin, repoussent les autres séances vers des jours où les
     # enseignants partagés avec les CREACOM-FC sont déjà pris.

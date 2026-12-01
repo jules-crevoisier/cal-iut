@@ -27,14 +27,14 @@ describe("EvaluationsReference", () => {
       nb_a_confirmer: 1,
       nb_non_placees: 1,
       evaluations: [
-        { ...base, id: "a", cours_code: "WR101", date: "2026-10-19", enseignants: ["TPA"], enseignants_noms: ["Thomas Pavie"], evaluation: true, dernier_cm: true, statut: "eval" },
-        { ...base, id: "b", cours_code: "WR104", date: "2026-09-16", enseignants: ["MMA"], enseignants_noms: ["Martial Martin"], evaluation: false, dernier_cm: true, statut: "a_confirmer" },
-        { ...base, id: "c", cours_code: "WS302D", date: null, placee: false, debut: "", fin: "", jour_nom: "", enseignants: ["ARA"], enseignants_noms: ["Anthony Rageul"], evaluation: true, dernier_cm: false, statut: "non_placee" },
+        { ...base, id: "a", cours_code: "WR101", date: "2026-10-19", enseignants: ["TPA"], enseignants_noms: ["TPA"], evaluation: true, dernier_cm: true, statut: "eval" },
+        { ...base, id: "b", cours_code: "WR104", date: "2026-09-16", enseignants: ["MMA"], enseignants_noms: ["MMA"], evaluation: false, dernier_cm: true, statut: "a_confirmer" },
+        { ...base, id: "c", cours_code: "WS302D", date: null, placee: false, debut: "", fin: "", jour_nom: "", enseignants: ["ARA"], enseignants_noms: ["ARA"], evaluation: true, dernier_cm: false, statut: "non_placee" },
       ],
     });
     render(<EvaluationsReference />);
     expect(await screen.findByText("WR101")).toBeInTheDocument();
-    expect(screen.getByText("Thomas Pavie")).toBeInTheDocument();
+    expect(screen.getByText("TPA")).toBeInTheDocument();
     expect(screen.getByText("19/10/2026", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("À confirmer", { selector: "span" })).toBeInTheDocument();
     expect(screen.getByText("Non placée", { selector: "span" })).toBeInTheDocument();
@@ -44,7 +44,7 @@ describe("EvaluationsReference", () => {
   });
 
   it("should let an editor confirm a last CM, then undo it", async () => {
-    const ligne = { ...base, id: "b", cours_code: "WR104", date: "2026-09-16", enseignants: ["MMA"], enseignants_noms: ["Martial Martin"], evaluation: false, dernier_cm: true };
+    const ligne = { ...base, id: "b", cours_code: "WR104", date: "2026-09-16", enseignants: ["MMA"], enseignants_noms: ["MMA"], evaluation: false, dernier_cm: true };
     const reponse = (statut: "a_confirmer" | "confirmee") => ({
       total: 1,
       nb_eval: 0,
@@ -76,7 +76,7 @@ describe("EvaluationsReference", () => {
       nb_a_confirmer: 1,
       nb_non_placees: 0,
       evaluations: [
-        { ...base, id: "b", cours_code: "WR104", date: "2026-09-16", enseignants: ["MMA"], enseignants_noms: ["Martial Martin"], evaluation: false, dernier_cm: true, statut: "a_confirmer" },
+        { ...base, id: "b", cours_code: "WR104", date: "2026-09-16", enseignants: ["MMA"], enseignants_noms: ["MMA"], evaluation: false, dernier_cm: true, statut: "a_confirmer" },
       ],
     });
     render(<EvaluationsReference />);

@@ -401,13 +401,13 @@ def sae_supervisor_dates_by_teacher(
     « pendant une SAE les profs qui sont assignés dessus ne sont que très peu
     disponibles [...] il faut limiter leur nombre de cours voire pas en mettre
     en même temps ». Un enseignant peut référer plusieurs SAE sur plusieurs
-    parcours à la fois (ex. Ariane Loizon : 5 SAE, S1+S3+S5, 48 jours cumulés) —
+    parcours à la fois (ex. ALO : 5 SAE, S1+S3+S5, 48 jours cumulés) —
     toutes leurs dates sont unies ici, quel que soit le parcours de la SAE
     source : l'indisponibilité n'est pas propre à un seul parcours.
 
     `data/config/sae_teacher_phases.yaml` (modèle `SaeTeacherPhase`) permet de
     RESTREINDRE ces dates enseignant par enseignant quand la répartition réelle
-    est connue — cas de WS501D, dont Ariane Loizon a fourni le découpage
+    est connue — cas de WS501D, dont ALO a fourni le découpage
     (FME du 19 au 22 octobre, SLO début novembre, FME+ALO à partir du 12
     novembre). Sans ça, ALO comptait 22 jours bloqués sur cette seule SAE,
     alors qu'elle n'y intervient qu'en fin de module — au détriment de la

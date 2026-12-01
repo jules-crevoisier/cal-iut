@@ -276,7 +276,7 @@ export function EnseignantView({
   const rowsThisWeek = c.solverWeek === null ? [] : allItems.filter((r) => r.w === c.solverWeek);
   // Parcours où cet enseignant a RÉELLEMENT cours cette semaine : filtre les
   // évènements de planning (rentrées…) de la grille. Sans eux, chacun voyait
-  // les rentrées de tous les parcours (Romain Delon, 09/09/2026).
+  // les rentrées de tous les parcours (RDE, 09/09/2026).
   const parcoursDeLaSemaine = Array.from(
     new Set(
       rowsThisWeek.flatMap((r) =>

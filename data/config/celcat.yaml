@@ -139,7 +139,7 @@ salles:
               # retenue (H.201, pas H.023).
   h205: "H.205"  # H.205 (VR/Réseaux)
   a018: "A.018"  # A.018 — Celcat : 150 places
-  bu: "A.123"  # BU (Valérie Mariot, WR100BU) — Jules 12/10/2026 : « BU = A.123,
+  bu: "A.123"  # BU (VMA, WR100BU) — Jules 12/10/2026 : « BU = A.123,
               # mais pas A.123.b attention ». Recherche EXACTE (cf. ecriture._choisir).
   amphi1_tc_gea: "Amphi 1 TC/GEA"  # nom identique dans Celcat (01/10/2026)
   amphi2_gmp_geii: "Amphi 2 GMP/GEII"  # nom identique dans Celcat (01/10/2026)
@@ -358,7 +358,7 @@ codes_a_confirmer:
 # dans Celcat, c'est juste une visite de la BU" — pas une matière au sens
 # Celcat/paie : ne JAMAIS chercher de matière réelle en face.
 # REMPLACÉ le 01/10/2026 (demande de Kyllian Bresson) : les interventions de
-# Valérie Mariot partent désormais dans Celcat SANS matière, en catégorie
+# VMA partent désormais dans Celcat SANS matière, en catégorie
 # « TD0 » — voir `regles_envoi` en fin de fichier.
 
 # --- Sans code Celcat, VOULU (onglet « Codes Celcat », 30/09/2026) ---------
@@ -424,7 +424,7 @@ sans_code_voulu:
 regles_envoi:
   cours:
     WR100BU:
-      enseignants: [VMA]       # Valérie Mariot (code Celcat 3696)
+      enseignants: [VMA]       # VMA (code Celcat 3696)
       module: aucun            # code inventé : aucune matière Celcat
       categorie: "[TD bénévole]"  # TD 0 % bénévole (Jules, 12/10/2026) — id 846, distincte de « [TD] » et de « TD0 »
       remarque: "WR100BU"

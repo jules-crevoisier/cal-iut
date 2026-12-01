@@ -1,7 +1,7 @@
 """Vérifie en direct (lecture seule) l'occupation COMPLÈTE de la salle
 H.018 (Amphi 3 MMI) le mercredi, tous groupes/départements confondus —
 retour utilisateur 06/09/2026 : doublon de salle mercredi après-midi
-entre Régis Huez (CM MMI) et une enseignante de TC.
+entre RHU (CM MMI) et une enseignante de TC.
 
     python verifier_conflit_h018.py --vpn
 """

@@ -33,7 +33,7 @@ evenements:
     note: >-
       Seul parcours BUT2 en formation continue actif cette année :
       BUT2-DEV-FC est gelé (effectif alternants insuffisant, cf.
-      contraintes/00_INDEX.md). Florent Libbrecht (FLI) et Anthony Froli (AFR)
+      contraintes/00_INDEX.md). FLI (FLI) et AFR (AFR)
       doivent être libres sur ce créneau — déclaré séparément dans
       teacher_availability.yaml, car un blocage de parcours ne les empêcherait
       pas d'être placés devant une AUTRE promotion à la même heure.
