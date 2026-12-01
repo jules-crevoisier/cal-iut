@@ -59,6 +59,7 @@ from cal_iut.solver.constraints import (
     add_cohort_sequence_constraints,
     add_session_date_window_constraints,
     cohort_sequence_pairs,
+    paires_td_avant_tp_par_cohorte,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,21 +114,25 @@ def test_cm_and_td_of_the_same_cohort_are_paired():
     pairs = set(cohort_sequence_pairs(sessions, groups))
 
     assert ("cm1", "td1") in pairs, "le CM doit précéder le TD de la cohorte"
-    assert ("td1", "tp1") in pairs, "le TD doit précéder le TP de la même cohorte"
+    # Depuis le 01/12/2026, le TD avant le TP est une préférence forte et non
+    # plus un interdit (`paires_td_avant_tp_par_cohorte`) ; le TP reste après le CM.
+    assert ("td1", "tp1") not in pairs
+    assert ("cm1", "tp1") in pairs, "le CM doit précéder le TP de la même cohorte"
+    assert ("td1", "tp1") in paires_td_avant_tp_par_cohorte(sessions, groups)
 
 
 def test_pairs_of_two_different_cohorts_never_cross():
     groups = load_groups(CONFIG)
     sessions = [
-        _session("td-ab", order=1, session_type=SessionType.TD, group_ids=["but1-td-ab"]),
-        _session("tp-a", order=2, session_type=SessionType.TP, group_ids=["but1-tp-a"]),
-        _session("tp-h", order=2, session_type=SessionType.TP, group_ids=["but1-tp-h"]),
+        _session("tp-a", order=1, session_type=SessionType.TP, group_ids=["but1-tp-a"]),
+        _session("tp-h", order=1, session_type=SessionType.TP, group_ids=["but1-tp-h"]),
+        _session("td-ab", order=2, session_type=SessionType.TD, group_ids=["but1-td-ab"]),
     ]
     pairs = set(cohort_sequence_pairs(sessions, groups))
 
-    assert ("td-ab", "tp-a") in pairs
+    assert ("tp-a", "td-ab") in pairs
     # TP H dépend du TD GH, pas du TD AB : les deux cohortes restent indépendantes.
-    assert ("td-ab", "tp-h") not in pairs
+    assert ("tp-h", "td-ab") not in pairs
 
 
 def test_same_group_pairs_are_left_to_the_existing_hard_constraint():

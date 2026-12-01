@@ -1308,7 +1308,10 @@ En mode décomposé, plusieurs poids mous sont fixés dans `solver/decomposed.py
 | Une cohorte n'a qu'un cours à la fois (CM promo, TD, TP) | Dur | Forçable | `groups.yaml` (`enforce_student_cohort`) |
 | Au plus 23 créneaux (34 h 30) par semaine et par cohorte, FI et FC | Dur | Non vérifié | `fi_weekly_cap_slots`, `fc_weekly_cap_slots` ; dérogations `weekly_cap_exceptions` |
 | Ordre de la progression dans un même groupe | Dur | Forçable | `progression.json` (`enforce_sequence`) |
-| Ordre CM ↔ TD/TP vu par l'étudiant : dur dans la semaine, mou entre semaines (60 par semaine de retard) | Dur / mou | Forçable | `progression.json` (`cohort_order_weight`) |
+| Ordre de la progression vu par l'étudiant (CM, TD, TP confondus) : une séance ne passe jamais avant celles qui la précèdent. **Exception** : un TP peut passer avant le TD prévu devant lui | Dur | Forçable | `progression.json` (`cohort_order_hard`) |
+| TD avant TP, comme dans la progression de l'enseignant : un TP ne prend de l'avance qu'en dernier recours (120 par semaine d'avance, 150 dans la semaine) | Mou (fort) | Non vérifié | `td_before_tp_weight` |
+| Quand un TD a lieu, **tous** les groupes de TP du parcours en sont au même point du module | Dur | Non vérifié | `tp_level_hard` ; contrôle « Groupes de TP au même niveau » |
+| La même séance la même semaine pour les groupes frères (TP d'un parcours, TD d'un parcours) : 60 par semaine d'écart | Mou | Non vérifié | `sibling_sync_weight` |
 | Une évaluation après tout le contenu qui la précède | Dur | Forçable | `progression.json` (`eval`) |
 | Bornes de début, de fin, fenêtres de dates | Dur | Non vérifié | `course_scheduling_rules.yaml` (`enforce_course_min_week`, `enforce_session_date_windows`) |
 | Blocs de 3 h ou 4 h 30 sur une même demi-journée | Dur | Non vérifié | `double_sessions.yaml` |
@@ -1436,11 +1439,38 @@ BUT3-CREACOM-FC a alors 38 jours libres, soit 228 créneaux. Les parcours FI ne 
 - Une semaine s'arrête avant sa limite de temps quand son horaire ne s'améliore plus (au moins 6 s sans progrès,
   et au moins autant que le temps mis à trouver le dernier progrès). Avant le 01/12/2026, chaque semaine attendait
   la limite : 35 minutes d'attente sur un calcul de 54.
-- Une semaine prouvée impossible n'est jamais recalculée tant que son contenu ne change pas, et un tour de
-  corrections (coupes) qui ne gagne rien arrête les suivants.
+- Une semaine prouvée impossible n'est jamais recalculée tant que son contenu ne change pas. Le calcul isole
+  alors les quelques séances qui se gênent (souvent 2 à 4 sur 180), interdit de les remettre ensemble cette
+  semaine-là et refait la répartition **en partant de la précédente** : seules quelques séances changent de
+  semaine, seules les semaines touchées sont recalculées. Jusqu'à 6 tours ; deux tours de suite sans gain arrêtent
+  les suivants.
 - Mesure du 01/12/2026, semestre pair, 4 processeurs, mêmes données et même graine : 43 min avant, 8 min 18 après,
   1 497 séances placées sur 1 497 dans les deux cas, préférences équivalentes (81 trous contre 100, 24 créneaux
   de salle unique surchargés contre 22).
+- L'étape qui choisit la semaine de chaque séance compte les créneaux réels de chaque enseignant **pour le public
+  de la séance** : sa disponibilité, moins ses indisponibilités datées, moins les journées SAE et les événements
+  du parcours ou du groupe concerné. Un enseignant sans créneau une semaine n'y reçoit aucune séance. Le
+  rééquilibrage applique la même capacité. Avant le 01/12/2026, une seule séance mal comptée (enseignante du
+  vendredi après-midi, groupe en SAE ce vendredi-là) rendait toute la semaine impossible : 724 séances placées
+  sur 1 498 sur les données réelles du pair. Si ces créneaux ne suffisent pas, le calcul s'arrête tout de suite
+  avec `WEEK_ASSIGNMENT_INFEASIBLE` : c'est un conflit de données (dates de SAE, disponibilités) à corriger.
+- La même étape connaît aussi, depuis le 01/12/2026 :
+  - les indisponibilités « une semaine sur deux » d'un enseignant ;
+  - l'ordre des séances d'un module : deux séances à faire dans l'ordre ne partagent pas une semaine où les
+    créneaux ne permettent pas de les ordonner (enseignante présente le seul vendredi après-midi, suivie d'une
+    séance d'un collègue absent à ce moment-là) ;
+  - le **rythme d'un module** : elle vise au plus 4 séances d'un même module par semaine pour un étudiant
+    (préférence forte, pas un interdit : certains modules sont comprimés par leurs dates). Avant, un étudiant
+    pouvait recevoir 10 des 14 séances d'un module la même semaine ;
+  - les séances d'un enseignant pour un parcours et les séances de promo de ce parcours, qui s'excluent toutes
+    deux à deux : leur nombre ne dépasse pas les créneaux ouverts au parcours (première semaine du semestre :
+    14 CM de promo et 14 séances d'un même enseignant pour 27 créneaux).
+- Mesure du 01/12/2026 sur les données réelles du pair (1 498 séances à placer, 4 processeurs) : 1 498 placées,
+  aucune semaine impossible, 10 min 44 ; puis 6 min 49 avec les règles « TD avant TP en préférence » et « groupes
+  de TP au même niveau », toutes les semaines résolues du premier coup. La durée varie d'un calcul à l'autre
+  (voir plus bas).
+- Ces deux règles (demande du 01/12/2026) : 0 TD sur 296 avec des groupes de TP à des niveaux différents (71
+  avant), 945 séances jumelles sur 956 la même semaine (762 avant), 16 TP sur 708 passés avant leur TD.
 - Les résultats sont appliqués dans l'ordre des semaines : le parallélisme lui-même ne change pas le résultat.
 - **Mais le résultat n'est pas reproductible** : avec une limite de temps et plusieurs workers, CP-SAT varie
   d'un run à l'autre, malgré une graine fixe (`random_seed=2027`). Deux runs identiques peuvent différer.

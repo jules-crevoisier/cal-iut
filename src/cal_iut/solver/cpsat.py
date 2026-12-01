@@ -38,6 +38,7 @@ from cal_iut.models.timetable import DAYS_PER_WEEK, SLOTS_PER_DAY
 from cal_iut.solver.constraints import (
     add_blocked_calendar_constraints,
     add_cohort_sequence_constraints,
+    add_tp_au_meme_niveau_constraints,
     add_course_min_week_constraints,
     add_duo_synchronized_rare_room_constraints,
     add_duration_domain_constraints,
@@ -196,7 +197,7 @@ class SolverConfig:
     # Tours de la boucle de retour étage 3 -> étage 2 (coupes de Benders
     # logiques, cf. `decomposed._cuts_from_failed_weeks`). 0 = l'étage 2 décide
     # une fois pour toutes, sans jamais apprendre de ses échecs.
-    benders_rounds: int = 3
+    benders_rounds: int = 6
     # Salles uniques à ne pas surcharger (cf. `solver/salles_rares.py`) ;
     # chemin décomposé seulement. None = le calcul ignore les salles.
     salles_rares: object | None = None
@@ -409,6 +410,7 @@ class TimetableSolver:
             # en dur, contrairement au décomposé où elle est graduée à
             # l'étage 2 puis dure à l'étage 3.
             add_cohort_sequence_constraints(model, unlocked, session_starts, groups)
+            add_tp_au_meme_niveau_constraints(model, unlocked, session_starts, groups)
 
         if self.config.enforce_calendar:
             add_blocked_calendar_constraints(
