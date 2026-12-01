@@ -305,7 +305,26 @@ def _teacher_available_slots_by_week(
     l'étage 3 de façon structurelle — contrairement à une liste blanche, qui
     peut fermer des journées entières.
     """
-    result: dict[tuple[str, int], int] = {}
+    return {
+        cle: len(ouverts)
+        for cle, ouverts in _teacher_open_slots_by_week(
+            teacher_availability, weeks, calendar, week_offset, no_thursday_pm
+        ).items()
+    }
+
+
+def _teacher_open_slots_by_week(
+    teacher_availability: list[TeacherAvailability] | None,
+    weeks: int,
+    calendar: AcademicCalendar | None,
+    week_offset: int,
+    no_thursday_pm: set[str] | None = None,
+) -> dict[tuple[str, int], frozenset[tuple[int, int]]]:
+    """Les créneaux (jour, créneau) ouverts par (enseignant, semaine) : le
+    détail dont `_teacher_available_slots_by_week` ne rend que le compte.
+    Nécessaire pour croiser la disponibilité d'un enseignant avec les jours
+    fermés à SON PUBLIC (cf. `_CapaciteEnseignants`)."""
+    result: dict[tuple[str, int], frozenset[tuple[int, int]]] = {}
     if not teacher_availability:
         return result
     no_thursday_pm = no_thursday_pm or set()
@@ -339,7 +358,7 @@ def _teacher_available_slots_by_week(
                 # pas — l'étage 3, lui, l'appliquera de toute façon.
                 pass
 
-            result[(avail.teacher_code, w)] = len(open_slots)
+            result[(avail.teacher_code, w)] = frozenset(open_slots)
     return result
 
 
@@ -351,6 +370,7 @@ def _physical_slots_by_week(
     sae_days: set[tuple[int, int]],
     presence_days: set[tuple[int, int]] | None,
     is_fc: bool,
+    event_slots: set[tuple[int, int, int]] | None = None,
 ) -> list[int]:
     """
     Nombre de créneaux RÉELLEMENT enseignables par semaine pour ce parcours :
@@ -381,12 +401,139 @@ def _physical_slots_by_week(
                 and dt not in calendar.holidays
             }
 
-        slots = len(days) * SLOTS_PER_DAY
+        ouverts = {(d, k) for d in days for k in range(SLOTS_PER_DAY)}
         # Jeudi après-midi (créneaux 3-4-5) réservé aux PAC pour la FI.
-        if not is_fc and 3 in days:
-            slots -= 3
-        result.append(max(0, slots))
+        if not is_fc:
+            ouverts -= _JEUDI_APRES_MIDI
+        # Créneaux pris par un événement du planning (rentrée, forum…) : le
+        # 01/12/2026, sur les données réelles du pair, l'étage 2 remplissait
+        # une cohorte à son plafond dans une semaine où un événement lui
+        # retirait des créneaux, et l'étage 3 prouvait la semaine impossible.
+        if event_slots:
+            ouverts -= {(d, k) for (wk, d, k) in event_slots if wk == w}
+        result.append(len(ouverts))
     return result
+
+
+_JEUDI_APRES_MIDI: frozenset[tuple[int, int]] = frozenset({(3, 3), (3, 4), (3, 5)})
+
+
+def _evenements_du_parcours(
+    planning_event_blocked: dict[str, set[tuple[int, int, int]]] | None, parcours: str
+) -> set[tuple[int, int, int]]:
+    """Créneaux d'événements qui touchent ce parcours : les siens et ceux de
+    tout le monde (clé vide), comme `add_planning_event_block_constraints`."""
+    if not planning_event_blocked:
+        return set()
+    return planning_event_blocked.get("", set()) | planning_event_blocked.get(parcours, set())
+
+
+class _CapaciteEnseignants:
+    """Ce qu'un enseignant peut réellement assurer dans une semaine POUR UN
+    PUBLIC DONNÉ.
+
+    Constat du 01/12/2026 sur les données réelles du semestre pair : une
+    enseignante présente le seul vendredi après-midi (3 créneaux) recevait de
+    l'étage 2 deux séances d'un groupe la semaine où ce groupe est en SAE le
+    jeudi et le vendredi. L'étage 2 comptait ses 3 créneaux, l'étage 3
+    prouvait la semaine impossible en 0 s et toute la semaine était perdue.
+    Le plafond par enseignant ne regardait que SA disponibilité ; il faut la
+    croiser avec les créneaux fermés au public de chaque séance (journées SAE
+    du parcours ou du groupe, événements du planning, jeudi après-midi FI).
+
+    Le rééquilibrage (`_rebalance_failed_weeks`) ne connaissait, lui, que le
+    plafond nominal de l'enseignant : il déplaçait ses séances vers des
+    semaines où il n'est pas là, d'où des cascades de semaines impossibles.
+    Il interroge maintenant la même capacité, sans marge.
+    """
+
+    def __init__(
+        self,
+        teacher_availability: list[TeacherAvailability] | None,
+        weeks: int,
+        calendar: AcademicCalendar | None,
+        week_offset: int,
+        blocked_by_parcours: dict[str, set[tuple[int, int]]] | None = None,
+        blocked_by_group: dict[str, set[tuple[int, int]]] | None = None,
+        planning_event_blocked: dict[str, set[tuple[int, int, int]]] | None = None,
+    ) -> None:
+        self._ouverts = _teacher_open_slots_by_week(
+            teacher_availability, weeks, calendar, week_offset, set()
+        )
+        self._calendar = calendar
+        self._week_offset = week_offset
+        self._defaut: dict[int, frozenset[tuple[int, int]]] = {}
+        self._jours: dict[tuple[str, str, int], set[int]] = defaultdict(set)
+        for parcours, days in (blocked_by_parcours or {}).items():
+            for w, d in days:
+                self._jours[("p", parcours, w)].add(d)
+        for gid, days in (blocked_by_group or {}).items():
+            for w, d in days:
+                self._jours[("g", gid, w)].add(d)
+        self._evenements: dict[tuple[str, int], set[tuple[int, int]]] = defaultdict(set)
+        for parcours, slots in (planning_event_blocked or {}).items():
+            for w, d, k in slots:
+                self._evenements[(parcours, w)].add((d, k))
+        self._cache: dict[tuple[str, tuple[str, ...], int], frozenset[tuple[int, int]]] = {}
+
+    def ouverts(self, teacher_code: str, w: int) -> frozenset[tuple[int, int]]:
+        """Créneaux où l'enseignant est là cette semaine (tous publics)."""
+        connus = self._ouverts.get((teacher_code, w))
+        if connus is not None:
+            return connus
+        if w not in self._defaut:
+            libres = {(d, k) for d in range(DAYS_PER_WEEK) for k in range(SLOTS_PER_DAY)}
+            if self._calendar is not None:
+                for day in range(DAYS_PER_WEEK):
+                    d = self._calendar.week_day_to_date(self._week_offset + w, day)
+                    if d is None or d in self._calendar.blocked_dates or d in self._calendar.holidays:
+                        libres -= {(day, k) for k in range(SLOTS_PER_DAY)}
+            self._defaut[w] = frozenset(libres)
+        return self._defaut[w]
+
+    def fermeture(self, session: SessionToPlace, w: int) -> frozenset[tuple[int, int]]:
+        """Créneaux de la semaine fermés à cette séance du fait de son public."""
+        cle = (session.parcours, tuple(session.group_ids), w)
+        connue = self._cache.get(cle)
+        if connue is not None:
+            return connue
+        jours = set(self._jours.get(("p", session.parcours, w), ()))
+        for gid in session.group_ids:
+            jours |= self._jours.get(("g", gid, w), set())
+        fermes = {(d, k) for d in jours for k in range(SLOTS_PER_DAY)}
+        fermes |= self._evenements.get(("", w), set())
+        fermes |= self._evenements.get((session.parcours, w), set())
+        if "FC" not in session.parcours:
+            fermes |= _JEUDI_APRES_MIDI
+        resultat = frozenset(fermes)
+        self._cache[cle] = resultat
+        return resultat
+
+    def reste(self, teacher_code: str, w: int, fermeture: frozenset[tuple[int, int]]) -> int:
+        """Créneaux de l'enseignant encore ouverts à un public donné."""
+        return len(self.ouverts(teacher_code, w) - fermeture)
+
+    def accepte(self, session: SessionToPlace, w: int, deja: list[SessionToPlace]) -> bool:
+        """La séance tient-elle encore dans la semaine `w`, vu les séances
+        `deja` présentes ? Capacité exacte, sans marge : sert au rééquilibrage."""
+        if session.is_unplaced_sae:
+            return True
+        duree = max(1, session.duration_slots)
+        fermeture = self.fermeture(session, w)
+        for code in session.teacher_codes:
+            total = meme_public = 0
+            for autre in deja:
+                if autre.id == session.id or code not in autre.teacher_codes:
+                    continue
+                d = max(1, autre.duration_slots)
+                total += d
+                if not autre.is_unplaced_sae and self.fermeture(autre, w) == fermeture:
+                    meme_public += d
+            if total + duree > len(self.ouverts(code, w)):
+                return False
+            if meme_public + duree > self.reste(code, w, fermeture):
+                return False
+        return True
 
 
 @dataclass
@@ -437,6 +584,9 @@ def assign_weeks(
     # section "SAE (granularité GROUPE)" plus bas pour le bug que ce
     # paramètre corrige.
     blocked_by_group: dict[str, set[tuple[int, int]]] | None = None,
+    # Créneaux pris par un événement du planning, par parcours (clé vide =
+    # tout le monde) : retirés de la capacité des cohortes et des enseignants.
+    planning_event_blocked: dict[str, set[tuple[int, int, int]]] | None = None,
     student_presences: list[StudentPresence] | None = None,
     teacher_availability: list[TeacherAvailability] | None = None,
     calendar: AcademicCalendar | None = None,
@@ -937,6 +1087,7 @@ def assign_weeks(
                 combined_blocked_days,
                 presence_days_by_parcours.get(parcours_sample),
                 is_fc,
+                _evenements_du_parcours(planning_event_blocked, parcours_sample),
             )
             for w in range(weeks):
                 # Le plafond nominal (22 FI / 23 FC) ne suffit pas seul : une
@@ -1074,6 +1225,10 @@ def assign_weeks(
             slots -= 3
         return max(0, slots)
 
+    capacite_enseignants = _CapaciteEnseignants(
+        teacher_availability, weeks, calendar, week_offset,
+        blocked_by_parcours, blocked_by_group, planning_event_blocked,
+    )
     for teacher_code, teacher_sessions in by_teacher.items():
         fi_sessions = [s for s in teacher_sessions if "FC" not in s.parcours]
         for w in range(weeks):
@@ -1098,10 +1253,31 @@ def assign_weeks(
             phys = availability_by_week.get((teacher_code, w))
             if phys is None:
                 phys = _default_teacher_slots(w, thursday_pm=True)
-            model.add(
-                sum(terms)
-                <= min(teacher_weekly_cap_slots, max(1, phys - _marge_enseignant(phys, physical_margin)))
+            plafond_general = min(
+                teacher_weekly_cap_slots, max(1, phys - _marge_enseignant(phys, physical_margin))
             )
+            model.add(sum(terms) <= plafond_general)
+
+            # Plafond PAR PUBLIC (cf. `_CapaciteEnseignants`) : les séances de
+            # l'enseignant dont le public a des créneaux fermés cette semaine
+            # (journées SAE, événement) ne disposent que de ce qu'il lui reste
+            # en dehors. Zéro créneau restant = aucune séance, sans le
+            # « au moins 1 » du plafond général : c'est une impossibilité
+            # certaine à l'étage 3, pas une marge de confort.
+            par_public: dict[frozenset[tuple[int, int]], list] = defaultdict(list)
+            for s, term in zip(teacher_sessions, terms, strict=True):
+                if s.is_unplaced_sae:
+                    continue
+                fermeture = capacite_enseignants.fermeture(s, w)
+                if fermeture - _JEUDI_APRES_MIDI:
+                    par_public[fermeture].append(term)
+            for fermeture, termes_public in par_public.items():
+                reste = capacite_enseignants.reste(teacher_code, w, fermeture)
+                plafond_public = (
+                    0 if reste == 0 else max(1, reste - _marge_enseignant(reste, physical_margin))
+                )
+                if plafond_public < plafond_general:
+                    model.add(sum(termes_public) <= plafond_public)
 
             # Second plafond, sur les seules séances FI : elles n'ont pas accès
             # au jeudi après-midi (cf. le commentaire sur `availability_by_week`).
@@ -2090,6 +2266,10 @@ def _rebalance_failed_weeks(
     # l'étage 2, sous peine de refuser un déplacement pourtant valide vers
     # une semaine dérogatoire, ou d'en autoriser un au-delà du plafond réel.
     cap_exceptions: dict[tuple[str, int], int] | None = None,
+    # Disponibilité réelle des enseignants (cf. `_CapaciteEnseignants`) : sans
+    # elle, seul le plafond nominal retenait un déplacement, et une séance
+    # partait volontiers vers une semaine où son enseignant n'est pas là.
+    capacite_enseignants: _CapaciteEnseignants | None = None,
 ) -> set[int]:
     """
     Déplace quelques séances des semaines en échec vers une semaine voisine
@@ -2185,6 +2365,10 @@ def _rebalance_failed_weeks(
         for tc in session.teacher_codes:
             if teacher_counts.get((tc, target_w), 0) + duration > teacher_weekly_cap_slots:
                 return False
+        if capacite_enseignants is not None and not capacite_enseignants.accepte(
+            session, target_w, sessions_by_week.get(target_w, [])
+        ):
+            return False
         for key, cohort_ids in cohorts.items():
             if cohort_ids.intersection(session.group_ids):
                 if cohort_counts.get((key, target_w), 0) + duration > cohort_cap_for(session, target_w):
@@ -2733,6 +2917,7 @@ def solve_decomposed(
         duos=duos,
         blocked_by_parcours=blocked_by_parcours,
         blocked_by_group=blocked_by_group,
+        planning_event_blocked=planning_event_blocked,
         student_presences=student_presences,
         teacher_availability=teacher_availability,
         calendar=calendar,
@@ -2968,6 +3153,7 @@ def solve_decomposed(
             fi_max_week=fi_max_week, fc_min_week=fc_min_week,
             cap_exceptions=cap_exceptions, physical_margin=physical_margin,
             spread_weight=spread_weight, forbidden_combinations=coupes,
+            planning_event_blocked=planning_event_blocked,
         )
         if relance.status not in ("OPTIMAL", "FEASIBLE"):
             break  # les coupes rendent l'étage 2 infaisable : on garde l'existant
@@ -3071,7 +3257,12 @@ def solve_decomposed(
                 blocked_by_parcours.get(parcours_key, set()),
                 presence_days_rb.get(parcours_key),
                 "FC" in parcours_key,
+                _evenements_du_parcours(planning_event_blocked, parcours_key),
             )
+        capacite_enseignants = _CapaciteEnseignants(
+            teacher_availability, weeks, calendar, week_offset,
+            blocked_by_parcours, blocked_by_group, planning_event_blocked,
+        )
         # Calculées ICI, sur l'état ENCORE INTACT de l'étage 2 (avant tout
         # déplacement) — cf. docstring de `_eval_after_content_bounds` : bug
         # réel du 12/08/2026, le rééquilibrage cassait silencieusement la
@@ -3108,6 +3299,7 @@ def solve_decomposed(
                 content_max_week=content_max_week,
                 date_window_weeks=date_window_weeks,
                 cap_exceptions=cap_exceptions,
+                capacite_enseignants=capacite_enseignants,
             )
             if not touched:
                 break
@@ -3188,6 +3380,7 @@ def solve_decomposed(
             fc_min_week=fc_min_week,
             fi_max_week=fi_max_week,
             cap_exceptions=cap_exceptions,
+            capacite_enseignants=capacite_enseignants,
             # Les fenêtres de dates restent, elles, TOUJOURS respectées : ce
             # dernier recours ne lève que les bornes éval/contenu (compromis
             # explicite §61), pas une contrainte dure de calendrier.
