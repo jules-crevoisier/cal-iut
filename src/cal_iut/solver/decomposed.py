@@ -35,7 +35,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import lru_cache
-from itertools import pairwise
 from pathlib import Path
 
 from ortools.sat.python import cp_model
@@ -62,7 +61,7 @@ from cal_iut.ingestion.planning_loader import (
     sae_group_labels_by_course,
     sae_supervisor_dates_by_teacher,
 )
-from cal_iut.models.entities import Group, TeacherAvailability, TeacherDuo, WeeklyCapException
+from cal_iut.models.entities import Group, SessionType, TeacherAvailability, TeacherDuo, WeeklyCapException
 from cal_iut.models.session import SessionToPlace
 from cal_iut.models.timetable import DAYS_PER_WEEK, SLOTS_PER_DAY
 from cal_iut.solver.constraints import (
@@ -77,11 +76,17 @@ from cal_iut.solver.constraints import (
     add_student_presence_constraints,
     add_teacher_availability_constraints,
     add_teacher_weekly_hour_cap_constraints,
+    add_td_avant_tp_penalties,
     add_thursday_afternoon_pac_lock,
+    add_tp_au_meme_niveau_constraints,
     cohort_sequence_pairs,
     duo_episode_pairs,
+    paires_d_ordre_d_une_vue,
+    paires_td_avant_tp_par_cohorte,
     sae_blocked_days_by_group,
     sae_blocked_days_by_parcours,
+    seances_jumelles,
+    td_par_parcours,
 )
 from cal_iut.solver.objectives import (
     add_avoid_zone_penalties,
@@ -570,9 +575,7 @@ class _CapaciteEnseignants:
         self,
         sessions: list[SessionToPlace],
         groups: list[Group] | None,
-        paires_ordonnees: set[tuple[str, str]],
         weeks: int,
-        cours_avec_progression: frozenset[tuple[str, str]] | set[tuple[str, str]] = frozenset(),
     ) -> list[tuple[str, tuple[str, ...], int, int]]:
         """Ce que l'ordre des séances impose à la répartition par semaine.
 
@@ -580,26 +583,22 @@ class _CapaciteEnseignants:
         cette semaine, au plus `k` des `autres` peuvent y être aussi ».
 
         L'étage 3 ordonne en dur les séances d'un même module qu'un même
-        étudiant suit, PARMI CELLES PRÉSENTES DANS LA SEMAINE. Deux séances
-        d'un module à progression déclarée sont donc ordonnées dès qu'elles
-        partagent une semaine, même si d'autres séances du module, placées
-        ailleurs, les séparent dans la progression. Cas réels du 01/12/2026
-        (enseignante présente le seul vendredi après-midi, trois créneaux) :
+        public suit, PARMI CELLES PRÉSENTES DANS LA SEMAINE
+        (`paires_d_ordre_d_une_vue` : tout sauf TD → TP). Deux séances liées
+        par la progression sont donc ordonnées dès qu'elles partagent une
+        semaine, même si d'autres séances du module, placées ailleurs, les
+        séparent. Cas réels du 01/12/2026 (enseignante présente le seul
+        vendredi après-midi, trois créneaux) :
 
         - son TD puis un CM d'un collègue absent à ce moment-là : aucun
           créneau après le TD, k = 0 ;
-        - son TD n°7 puis les TP n°1, 2 et 3 (les TD n°8 à 10 étant d'autres
-          semaines) : deux créneaux après le TD, k = 2 ;
         - en miroir, une séance qui ne peut avoir lieu que le lundi matin
           borne le nombre de séances qui la précèdent.
 
-        Les séances suivantes occupent des créneaux distincts, tous après le
-        premier créneau possible du pivot : `k` est le nombre de ces créneaux.
-        C'est une condition nécessaire, jamais plus sévère que l'étage 3.
-
-        Module sans progression déclarée : deux séances de même type et de
-        même groupe ne sont pas ordonnées (cf. `assign_weeks`), on s'en tient
-        alors aux paires consécutives de `paires_ordonnees`.
+        Les séances suivantes occupent des créneaux distincts (un même public
+        ne suit qu'une séance à la fois), tous après le premier créneau
+        possible du pivot : `k` est le nombre de ces créneaux. C'est une
+        condition nécessaire, jamais plus sévère que l'étage 3.
         """
         from cal_iut.solver.resources import build_student_cohorts
 
@@ -635,55 +634,47 @@ class _CapaciteEnseignants:
                     continue
                 deja_vues.add(signature)
 
-                if cle_cours not in cours_avec_progression:
-                    for avant, apres in pairwise(ordonnees):
-                        if (avant.id, apres.id) not in paires_ordonnees:
-                            continue
-                        for w in range(weeks):
-                            if not self.ordre_possible(avant, apres, w):
-                                _noter(avant.id, [apres.id], w, 0)
+                # Ce que l'étage 3 impose à ce public : les paires de la
+                # progression (cf. `paires_d_ordre_d_une_vue`) et tout ce
+                # qui s'en déduit de proche en proche.
+                suivantes_de: dict[str, set[str]] = defaultdict(set)
+                for avant, apres in paires_d_ordre_d_une_vue(ordonnees):
+                    suivantes_de[avant.id].add(apres.id)
+                for s in reversed(ordonnees):  # l'ordre va toujours vers la fin
+                    for sid in tuple(suivantes_de[s.id]):
+                        suivantes_de[s.id] |= suivantes_de[sid]
+                if not any(suivantes_de.values()):
                     continue
+                precedentes_de: dict[str, set[str]] = defaultdict(set)
+                for sid, apres_ids in suivantes_de.items():
+                    for apres_id in apres_ids:
+                        precedentes_de[apres_id].add(sid)
 
-                # Progression déclarée : tronçons sans deux séances de même
-                # rang (deux séances de même rang ne sont pas ordonnées entre
-                # elles, et l'ordre ne se propage pas à travers elles).
-                rangs: dict[int, int] = defaultdict(int)
-                for s in ordonnees:
-                    rangs[s.sequence_order or 0] += 1
-                troncons: list[list[SessionToPlace]] = [[]]
-                for s in ordonnees:
-                    if rangs[s.sequence_order or 0] > 1:
-                        troncons.append([])
-                    else:
-                        troncons[-1].append(s)
-
-                for troncon in troncons:
-                    if len(troncon) < 2:
-                        continue
-                    for w in range(weeks):
-                        ouvertes = [(s, _positions(s, w)) for s in troncon]
-                        for i, (pivot, p_pivot) in enumerate(ouvertes):
-                            if not p_pivot:
-                                continue  # semaine fermée au pivot : un autre plafond s'en charge
-                            # Les suivantes : toutes après le premier créneau du pivot.
-                            premier = min(p_pivot)
-                            suivantes = [(s, p) for s, p in ouvertes[i + 1 :] if p]
-                            libres: set[int] = set()
-                            for s, p in suivantes:
-                                apres_pivot = {x for x in p if x > premier}
-                                if not apres_pivot:
-                                    _noter(pivot.id, [s.id], w, 0)
-                                libres |= apres_pivot
-                            if len(libres) < len(suivantes):
-                                _noter(pivot.id, [s.id for s, _ in suivantes], w, len(libres))
-                            # Les précédentes : toutes avant le dernier créneau du pivot.
-                            dernier = max(p_pivot)
-                            precedentes = [(s, p) for s, p in ouvertes[:i] if p]
-                            libres = set()
-                            for _s, p in precedentes:
-                                libres |= {x for x in p if x < dernier}
-                            if len(libres) < len(precedentes):
-                                _noter(pivot.id, [s.id for s, _ in precedentes], w, len(libres))
+                for w in range(weeks):
+                    ouvertes = {s.id: _positions(s, w) for s in ordonnees}
+                    for pivot in ordonnees:
+                        p_pivot = ouvertes[pivot.id]
+                        if not p_pivot:
+                            continue  # semaine fermée au pivot : un autre plafond s'en charge
+                        # Les suivantes : toutes après le premier créneau du pivot.
+                        premier = min(p_pivot)
+                        suivantes = sorted(sid for sid in suivantes_de[pivot.id] if ouvertes[sid])
+                        libres: set[int] = set()
+                        for sid in suivantes:
+                            apres_pivot = {x for x in ouvertes[sid] if x > premier}
+                            if not apres_pivot:
+                                _noter(pivot.id, [sid], w, 0)
+                            libres |= apres_pivot
+                        if len(libres) < len(suivantes):
+                            _noter(pivot.id, suivantes, w, len(libres))
+                        # Les précédentes : toutes avant le dernier créneau du pivot.
+                        dernier = max(p_pivot)
+                        precedentes = sorted(sid for sid in precedentes_de[pivot.id] if ouvertes[sid])
+                        libres = set()
+                        for sid in precedentes:
+                            libres |= {x for x in ouvertes[sid] if x < dernier}
+                        if len(libres) < len(precedentes):
+                            _noter(pivot.id, precedentes, w, len(libres))
         return sorted((pivot, autres, w, k) for (pivot, autres, w), k in regles.items())
 
     def accepte(self, session: SessionToPlace, w: int, deja: list[SessionToPlace]) -> bool:
@@ -817,6 +808,19 @@ def assign_weeks(
     # correspond à la priorité annoncée par l'utilisateur (25/08/2026 :
     # « l'ordonnancement n'est pas bon »). 0 = désactivé.
     cohort_order_weight: int = 60,
+    # Poids, par semaine d'écart, entre deux séances jumelles de groupes
+    # frères (TP d'un même TD, TD d'un même parcours). 0 = désactivé.
+    sibling_sync_weight: int = 60,
+    # Poids, par semaine d'avance, d'un TP placé avant le TD que la
+    # progression met devant lui. 0 = désactivé.
+    td_before_tp_weight: int = 120,
+    # Tous les groupes de TP en sont au même point quand un TD a lieu (dur).
+    tp_level_hard: bool = True,
+    # Ordre vu par l'étudiant en DUR entre semaines (sinon pénalité graduée
+    # `cohort_order_weight`). Possible depuis que les TP peuvent prendre de
+    # l'avance sur les TD : il ne reste que « une séance attend ce qui la
+    # précède ».
+    cohort_order_hard: bool = True,
     # Critère STRICT de l'ordonnancement inter-matières (« A fini avant que B
     # commence », par cohorte) : pénalité PAR SEMAINE de chevauchement, en
     # complément — pas en remplacement — du critère "moyenne" à
@@ -1072,8 +1076,6 @@ def assign_weeks(
         teacher_availability, weeks, calendar, week_offset,
         blocked_by_parcours, blocked_by_group, planning_event_blocked,
     )
-    # Paires que l'étage 3 ordonne EN DUR quand elles tombent la même semaine.
-    paires_ordonnees: set[tuple[str, str]] = set()
     by_group_course: dict[tuple[str, str, str], list[SessionToPlace]] = defaultdict(list)
     for s in sessions:
         if s.sequence_order is None:
@@ -1083,15 +1085,10 @@ def assign_weeks(
     for (course_code, semestre, _gid), group_sessions in by_group_course.items():
         progression_declaree = (course_code, semestre) in cours_avec_progression
         ordered = sorted(group_sessions, key=lambda s: s.sequence_order or 0)
-        for prev, nxt in zip(ordered, ordered[1:]):
+        for prev, nxt in paires_d_ordre_d_une_vue(ordered):
             if not progression_declaree and prev.session_type == nxt.session_type:
                 continue
-            if (prev.sequence_order or 0) < (nxt.sequence_order or 0):
-                model.add(week_var[prev.id] <= week_var[nxt.id])
-                paires_ordonnees.add((prev.id, nxt.id))
-    for before, after in cohort_sequence_pairs(sessions, groups) if groups else []:
-        if before in week_var and after in week_var:
-            paires_ordonnees.add((before, after))
+            model.add(week_var[prev.id] <= week_var[nxt.id])
     # Des séances à faire dans l'ordre ne partagent pas une semaine où les
     # créneaux ne permettent pas de les ordonner (cf.
     # `_CapaciteEnseignants.regles_d_ordre`).
@@ -1106,9 +1103,7 @@ def assign_weeks(
             dans_la_semaine[cle] = ind
         return dans_la_semaine[cle]
 
-    for pivot, autres, w, k in capacite_enseignants.regles_d_ordre(
-        sessions, groups, paires_ordonnees, weeks, cours_avec_progression
-    ):
+    for pivot, autres, w, k in capacite_enseignants.regles_d_ordre(sessions, groups, weeks):
         if k == 0 and len(autres) == 1:
             model.add_forbidden_assignments([week_var[pivot], week_var[autres[0]]], [(w, w)])
         else:
@@ -1134,13 +1129,73 @@ def assign_weeks(
     # (c'est précisément ce qui a fait échouer le relevé de poids du
     # 12/08/2026 sur l'ordonnancement inter-matières, cf. plus bas).
     # L'étage 3 finit le travail en dur À L'INTÉRIEUR de chaque semaine.
-    if cohort_order_weight > 0:
+    if cohort_order_weight > 0 or cohort_order_hard:
         for idx, (before, after) in enumerate(cohort_sequence_pairs(sessions, groups)):
             if before not in week_var or after not in week_var:
+                continue
+            if cohort_order_hard:
+                model.add(week_var[before] <= week_var[after])
                 continue
             late = model.new_int_var(0, max_week, f"cohordwk_{idx}")
             model.add_max_equality(late, [0, week_var[before] - week_var[after]])
             objective_terms.append(late * cohort_order_weight)
+
+    # -- TD avant TP : préférence forte, pas un interdit (01/12/2026) --
+    # Un TP ne passe avant le TD que la progression met devant lui qu'en
+    # dernier recours : pénalité par semaine d'avance.
+    if td_before_tp_weight > 0:
+        for idx, (td_id, tp_id) in enumerate(paires_td_avant_tp_par_cohorte(sessions, groups)):
+            if td_id not in week_var or tp_id not in week_var:
+                continue
+            avance = model.new_int_var(0, max_week, f"tpavwk_{idx}")
+            model.add_max_equality(avance, [0, week_var[td_id] - week_var[tp_id]])
+            objective_terms.append(avance * td_before_tp_weight)
+
+    # -- Groupes frères au même rythme (demande du 01/12/2026) --
+    # « Sur certains modules certains TP ou TD ont déjà fini alors que
+    # d'autres il leur reste encore des séances. » La n-ième séance d'un
+    # groupe et sa jumelle chez le groupe frère (cf. `seances_jumelles`)
+    # visent la même semaine : pénalité par semaine d'écart, graduée pour la
+    # même raison que ci-dessus. L'étage 3 garantit ensuite en dur que les
+    # TP d'un même TD sont du même côté de ce TD
+    # (`add_tp_au_meme_niveau_constraints`).
+    if sibling_sync_weight > 0:
+        for idx, (_parent, a, b) in enumerate(seances_jumelles(sessions, groups)):
+            if a.id not in week_var or b.id not in week_var:
+                continue
+            ecart = model.new_int_var(0, max_week, f"jumwk_{idx}")
+            model.add_abs_equality(ecart, week_var[a.id] - week_var[b.id])
+            objective_terms.append(ecart * sibling_sync_weight)
+
+    # Tous les TP jumeaux du même côté de chaque TD, au grain de la semaine : tous
+    # deux avant, tous deux après, ou tous deux dans la semaine du TD (l'étage
+    # 3 les départage alors lui-même). Sans cela l'étage 3, qui ne voit qu'une
+    # semaine, ne saurait pas qu'un TP jumeau a déjà eu lieu la semaine
+    # précédente.
+    if tp_level_hard:
+        tds = td_par_parcours([s for s in sessions if s.id in week_var], groups)
+        cotes: dict[tuple[str, str], tuple[cp_model.IntVar, cp_model.IntVar]] = {}
+
+        def _cote(sid: str, td_id: str) -> tuple[cp_model.IntVar, cp_model.IntVar]:
+            cle = (sid, td_id)
+            if cle not in cotes:
+                avant = model.new_bool_var(f"nivav_{sid}_{td_id}")
+                apres = model.new_bool_var(f"nivap_{sid}_{td_id}")
+                model.add(week_var[sid] < week_var[td_id]).only_enforce_if(avant)
+                model.add(week_var[sid] >= week_var[td_id]).only_enforce_if(avant.Not())
+                model.add(week_var[sid] > week_var[td_id]).only_enforce_if(apres)
+                model.add(week_var[sid] <= week_var[td_id]).only_enforce_if(apres.Not())
+                cotes[cle] = (avant, apres)
+            return cotes[cle]
+
+        for parcours, a, b in seances_jumelles(sessions, groups):
+            if a.session_type != SessionType.TP or a.id not in week_var or b.id not in week_var:
+                continue
+            for td in tds.get((a.course_code, a.semestre, parcours), ()):
+                a_avant, a_apres = _cote(a.id, td.id)
+                b_avant, b_apres = _cote(b.id, td.id)
+                model.add(a_avant == b_avant)
+                model.add(a_apres == b_apres)
 
     # -- Éval après le dernier contenu de chaque cohorte réelle --
     # Tentative testée et abandonnée (05/08/2026) : étendre cette barrière
@@ -2111,6 +2166,8 @@ def solve_week_detail(
     # relation INTER-semaines est portée en pénalité graduée par l'étage 2
     # (`assign_weeks`). Cf. `cohort_sequence_pairs`.
     add_cohort_sequence_constraints(model, week_sessions, session_starts, groups)
+    # Les TP d'un même TD en sont au même point quand le TD a lieu.
+    add_tp_au_meme_niveau_constraints(model, week_sessions, session_starts, groups)
     add_thursday_afternoon_pac_lock(model, week_sessions, session_starts, num_weeks)
 
     sliced_calendar = _slice_calendar(calendar, absolute_week, num_weeks)
@@ -2171,6 +2228,8 @@ def solve_week_detail(
     objective_terms: list[cp_model.IntVar] = []
     objective_terms += add_avoid_zone_penalties(model, week_sessions, session_starts, 15)
     objective_terms += add_midday_fill_penalties(model, week_sessions, session_starts, 8)
+    # TD avant TP : préférence forte (cf. `paires_td_avant_tp`).
+    objective_terms += add_td_avant_tp_penalties(model, week_sessions, session_starts, groups, 150)
     # Retour utilisateur (07/08/2026) : lisser au maximum les emplois du
     # temps de 3e année — éviter les créneaux 8h/17h n'importe quel jour
     # (préférence forte), et si possible finir à 15h30 (préférence plus
@@ -2294,12 +2353,11 @@ def _build_sequence_neighbors(
     for (course_code, semestre, _gid), group_sessions in by_group_course.items():
         progression_declaree = (course_code, semestre) in cours_avec_progression
         ordered = sorted(group_sessions, key=lambda s: s.sequence_order or 0)
-        for prev, nxt in zip(ordered, ordered[1:]):
+        for prev, nxt in paires_d_ordre_d_une_vue(ordered):
             if not progression_declaree and prev.session_type == nxt.session_type:
                 continue
-            if (prev.sequence_order or 0) < (nxt.sequence_order or 0):
-                neighbors[nxt.id][0].append(prev.id)
-                neighbors[prev.id][1].append(nxt.id)
+            neighbors[nxt.id][0].append(prev.id)
+            neighbors[prev.id][1].append(nxt.id)
 
     if groups:
         for before, after in cohort_sequence_pairs(sessions, groups):

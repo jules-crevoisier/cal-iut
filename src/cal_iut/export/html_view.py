@@ -27,7 +27,7 @@ from cal_iut.solver.decomposed import _cours_avec_progression_declaree
 from cal_iut.models.entities import Group, Room, TeacherAvailability
 from cal_iut.models.group_scope import expand_group_filter, resolve_tp_ids_for_td
 from cal_iut.models.session import SessionToPlace
-from cal_iut.solver.constraints import sae_blocked_days_by_parcours
+from cal_iut.solver.constraints import paires_d_ordre_d_une_vue, sae_blocked_days_by_parcours
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "timetable.html"
 
@@ -494,10 +494,7 @@ def _rule_checks(
     seq_violations = 0
     seq_checked = 0
     for key, sess_list in by_group_course.items():
-        ordered = sorted(sess_list, key=lambda s: s.sequence_order or 0)
-        for a, b in zip(ordered, ordered[1:]):
-            if (a.sequence_order or 0) == (b.sequence_order or 0):
-                continue
+        for a, b in paires_d_ordre_d_une_vue(sess_list):
             if a.session_type == b.session_type and (a.course_code, a.semestre) not in cours_avec_progression:
                 continue
             seq_checked += 1

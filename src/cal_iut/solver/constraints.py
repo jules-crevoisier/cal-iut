@@ -15,6 +15,7 @@ from cal_iut.models.entities import (
     Group,
     OrdonnancementPosition,
     SessionDateWindowRule,
+    SessionType,
     TeacherAvailability,
     TeacherDuo,
 )
@@ -230,6 +231,207 @@ def _index_by_sequence(
     return result
 
 
+def tp_en_avance_sur_td(avant: SessionToPlace, apres: SessionToPlace) -> bool:
+    """Vrai pour la seule relation que la progression n'impose PAS : un TP
+    prévu après un TD peut passer avant lui (décision du 01/12/2026)."""
+    return avant.session_type == SessionType.TD and apres.session_type == SessionType.TP
+
+
+def paires_d_ordre_d_une_vue(visibles: list[SessionToPlace]) -> list[tuple[SessionToPlace, SessionToPlace]]:
+    """Paires `(avant, après)` que la progression d'un module impose parmi les
+    séances que suit un même public (un groupe brut, ou une cohorte).
+
+    Règle du 01/12/2026 (Jules Crevoisier) : « si on dit que le TD3 doit
+    arriver après le TP4, on peut aller jusqu'au TP6 et ensuite mettre le
+    TD3 ». Une séance ne passe jamais avant celles qui la précèdent dans la
+    progression, à une exception près : un TP peut prendre de l'avance sur
+    les TD. Le TD, lui, attend toujours ce qui le précède.
+
+    Chaque séance est donc reliée à la DERNIÈRE séance de chaque type placée
+    avant elle dans la progression, sauf TD → TP. Relier seulement les
+    voisines immédiates ne suffit plus : dans CM, TD, TP, le TP resterait
+    sans lien avec le CM une fois le lien TD → TP retiré. Deux séances de
+    même rang ne sont pas ordonnées entre elles.
+    """
+    ordonnees = sorted(visibles, key=lambda s: (s.sequence_order or 0, s.id))
+    paires: list[tuple[SessionToPlace, SessionToPlace]] = []
+    derniere_par_type: dict[SessionType, SessionToPlace] = {}
+    debut = 0
+    for seance in ordonnees:
+        # Les séances de rang strictement inférieur deviennent des précédentes.
+        while (ordonnees[debut].sequence_order or 0) < (seance.sequence_order or 0):
+            derniere_par_type[ordonnees[debut].session_type] = ordonnees[debut]
+            debut += 1
+        for precedente in derniere_par_type.values():
+            if not tp_en_avance_sur_td(precedente, seance):
+                paires.append((precedente, seance))
+    return paires
+
+
+def groupes_freres(groups: list[Group] | None) -> list[tuple[str, tuple[str, ...]]]:
+    """Familles de groupes qui avancent ensemble dans un module :
+    `(parcours, groupes frères)`. Tous les groupes de TP d'un parcours sont
+    frères, tous ses groupes de TD aussi (précision du 01/12/2026 : « il faut
+    absolument que TOUS les groupes aient fait leur 2e TP avant d'enchaîner
+    sur le TD », pas seulement les deux TP d'un même TD)."""
+    if not groups:
+        return []
+    familles: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for g in groups:
+        if g.kind in ("tp", "td"):
+            familles[(g.parcours, g.kind)].append(g.id)
+    return [
+        (parcours, tuple(sorted(ids)))
+        for (parcours, _kind), ids in sorted(familles.items())
+        if len(ids) > 1
+    ]
+
+
+def seances_jumelles(
+    sessions: list[SessionToPlace],
+    groups: list[Group] | None,
+) -> list[tuple[str, SessionToPlace, SessionToPlace]]:
+    """Séances de même rang chez deux groupes frères : `(parcours, a, b)`.
+
+    Demande du 01/12/2026 (Jules Crevoisier) : « sur certains modules
+    certains TP ou TD ont déjà fini alors que d'autres il leur reste encore
+    des séances ». La n-ième séance d'un type donné du groupe A est la
+    jumelle de la n-ième du groupe B, son frère (cf. `groupes_freres`). Les
+    frères sont reliés de proche en proche (A-B, B-C), ce qui suffit à les
+    tenir ensemble sans multiplier les paires.
+    """
+    par_groupe: dict[tuple[str, str, str, SessionType], list[SessionToPlace]] = defaultdict(list)
+    for s in sessions:
+        if s.sequence_order is None or s.is_eval or len(s.group_ids) != 1:
+            continue
+        par_groupe[(s.course_code, s.semestre, s.group_ids[0], s.session_type)].append(s)
+    for liste in par_groupe.values():
+        liste.sort(key=lambda s: (s.sequence_order or 0, s.id))
+
+    modules = sorted({(code, semestre, genre) for code, semestre, _gid, genre in par_groupe})
+    jumelles: list[tuple[str, SessionToPlace, SessionToPlace]] = []
+    for parcours, freres in groupes_freres(groups):
+        for code, semestre, genre in modules:
+            presents = [gid for gid in freres if (code, semestre, gid, genre) in par_groupe]
+            for gauche, droite in zip(presents, presents[1:]):
+                for a, b in zip(par_groupe[(code, semestre, gauche, genre)], par_groupe[(code, semestre, droite, genre)]):
+                    jumelles.append((parcours, a, b))
+    return jumelles
+
+
+def td_par_parcours(
+    sessions: list[SessionToPlace],
+    groups: list[Group] | None,
+) -> dict[tuple[str, str, str], list[SessionToPlace]]:
+    """(module, semestre, parcours) -> ses TD, tous groupes confondus."""
+    parcours_du_groupe = {g.id: g.parcours for g in groups or []}
+    resultat: dict[tuple[str, str, str], list[SessionToPlace]] = defaultdict(list)
+    for s in sessions:
+        if s.session_type != SessionType.TD or s.sequence_order is None:
+            continue
+        for parcours in sorted({parcours_du_groupe.get(gid, s.parcours) for gid in s.group_ids}):
+            resultat[(s.course_code, s.semestre, parcours)].append(s)
+    return resultat
+
+
+def add_tp_au_meme_niveau_constraints(
+    model: cp_model.CpModel,
+    sessions: list[SessionToPlace],
+    session_starts: dict[str, cp_model.IntVar],
+    groups: list[Group] | None,
+) -> int:
+    """Quand un TD a lieu, tous les groupes de TP en sont au même point.
+
+    Demande du 01/12/2026 : « si le TP-B en est à sa 2e séance et que
+    l'enseignant a mis un TD derrière, il faut absolument que TOUS les
+    groupes aient fait leur 2e TP avant d'enchaîner sur le TD ». Pour chaque
+    TD du module et chaque paire de TP jumeaux (cf. `seances_jumelles`)
+    présents dans le modèle : les deux TP sont du même côté du TD. Rend le
+    nombre de contraintes posées.
+    """
+    tds = td_par_parcours([s for s in sessions if s.id in session_starts], groups)
+    cotes: dict[tuple[str, str], cp_model.IntVar] = {}
+
+    def _avant(sid: str, td_id: str) -> cp_model.IntVar:
+        cle = (sid, td_id)
+        if cle not in cotes:
+            avant = model.new_bool_var(f"niv_{sid}_{td_id}")
+            model.add(session_starts[sid] < session_starts[td_id]).only_enforce_if(avant)
+            model.add(session_starts[sid] >= session_starts[td_id]).only_enforce_if(avant.Not())
+            cotes[cle] = avant
+        return cotes[cle]
+
+    count = 0
+    for parcours, a, b in seances_jumelles(sessions, groups):
+        if a.session_type != SessionType.TP or a.id not in session_starts or b.id not in session_starts:
+            continue
+        for td in tds.get((a.course_code, a.semestre, parcours), ()):
+            model.add(_avant(a.id, td.id) == _avant(b.id, td.id))
+            count += 1
+    return count
+
+
+def paires_td_avant_tp(visibles: list[SessionToPlace]) -> list[tuple[SessionToPlace, SessionToPlace]]:
+    """Paires `(TD, TP)` de la progression qu'on PRÉFÈRE respecter sans les
+    imposer : le dernier TD prévu avant chaque TP. Précision du 01/12/2026 :
+    « l'ordre de base d'un module, c'est CM → TD → TP […] ne s'écarter de la
+    progression désignée par l'enseignant que si on n'a pas le choix »."""
+    ordonnees = sorted(visibles, key=lambda s: (s.sequence_order or 0, s.id))
+    paires: list[tuple[SessionToPlace, SessionToPlace]] = []
+    dernier_td: SessionToPlace | None = None
+    debut = 0
+    for seance in ordonnees:
+        while (ordonnees[debut].sequence_order or 0) < (seance.sequence_order or 0):
+            if ordonnees[debut].session_type == SessionType.TD:
+                dernier_td = ordonnees[debut]
+            debut += 1
+        if dernier_td is not None and seance.session_type == SessionType.TP:
+            paires.append((dernier_td, seance))
+    return paires
+
+
+def paires_td_avant_tp_par_cohorte(
+    sessions: list[SessionToPlace],
+    groups: list[Group] | None,
+) -> list[tuple[str, str]]:
+    """`paires_td_avant_tp` pour chaque cohorte réelle, sans doublon."""
+    from cal_iut.solver.resources import build_student_cohorts
+
+    cohortes = build_student_cohorts(groups) if groups else {}
+    par_cours: dict[tuple[str, str], list[SessionToPlace]] = defaultdict(list)
+    for s in sessions:
+        if s.sequence_order is not None:
+            par_cours[(s.course_code, s.semestre)].append(s)
+    paires: set[tuple[str, str]] = set()
+    for seances in par_cours.values():
+        for ids in cohortes.values():
+            visibles = [s for s in seances if ids.intersection(s.group_ids)]
+            paires.update((a.id, b.id) for a, b in paires_td_avant_tp(visibles))
+    return sorted(paires)
+
+
+def add_td_avant_tp_penalties(
+    model: cp_model.CpModel,
+    sessions: list[SessionToPlace],
+    session_starts: dict[str, cp_model.IntVar],
+    groups: list[Group] | None,
+    weight: int,
+) -> list[cp_model.IntVar]:
+    """Pénalité pour chaque TP placé avant le TD que la progression met
+    devant lui (cf. `paires_td_avant_tp`). Dernier recours, pas un interdit."""
+    penalites: list[cp_model.IntVar] = []
+    for index, (td_id, tp_id) in enumerate(paires_td_avant_tp_par_cohorte(sessions, groups)):
+        if td_id not in session_starts or tp_id not in session_starts:
+            continue
+        en_avance = model.new_bool_var(f"tpav_{index}")
+        model.add(session_starts[tp_id] < session_starts[td_id]).only_enforce_if(en_avance)
+        model.add(session_starts[tp_id] > session_starts[td_id]).only_enforce_if(en_avance.Not())
+        pen = model.new_int_var(0, weight, f"tpavpen_{index}")
+        model.add(pen == weight * en_avance)
+        penalites.append(pen)
+    return penalites
+
+
 def add_pedagogical_sequence_constraints(
     model: cp_model.CpModel,
     sessions: list[SessionToPlace],
@@ -274,10 +476,8 @@ def add_pedagogical_sequence_constraints(
             by_group_course[(session.course_code, session.semestre, gid)].append(session)
 
     for key, group_sessions in by_group_course.items():
-        ordered = sorted(group_sessions, key=lambda s: s.sequence_order or 0)
-        for prev, nxt in zip(ordered, ordered[1:]):
-            if (prev.sequence_order or 0) < (nxt.sequence_order or 0):
-                model.add(session_starts[prev.id] < session_starts[nxt.id])
+        for prev, nxt in paires_d_ordre_d_une_vue(group_sessions):
+            model.add(session_starts[prev.id] < session_starts[nxt.id])
 
     if groups:
         _add_eval_after_cohort_content_constraints(model, sessions, session_starts, groups)
@@ -331,10 +531,7 @@ def cohort_sequence_pairs(
             visible = [s for s in course_sessions if cohort_ids.intersection(s.group_ids)]
             if len(visible) < 2:
                 continue
-            ordered = sorted(visible, key=lambda s: (s.sequence_order or 0, s.id))
-            for prev, nxt in zip(ordered, ordered[1:]):
-                if (prev.sequence_order or 0) >= (nxt.sequence_order or 0):
-                    continue
+            for prev, nxt in paires_d_ordre_d_une_vue(visible):
                 if cross_granularity_only and set(prev.group_ids) == set(nxt.group_ids):
                     continue
                 pairs.add((prev.id, nxt.id))
