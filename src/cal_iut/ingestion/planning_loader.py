@@ -266,6 +266,29 @@ def load_sae_windows(data_root: Path, semestres: Iterable[str] | None = None) ->
     return windows
 
 
+def _cours_de_l_autre_semestre(data_root: Path) -> list[FixedEvent]:
+    """Pendant un calcul seulement : les créneaux où une promotion a encore
+    cours dans l'AUTRE groupe de semestres, en service (les alternants
+    finissent l'impair à la mi-mars) — cf. `generation/autre_semestre.py`."""
+    from cal_iut.generation import autre_semestre
+
+    bloc = autre_semestre.pour_le_calcul(data_root / "data" / "state")
+    events: list[FixedEvent] = []
+    for entree in (bloc or {}).get("promotions") or []:
+        try:
+            jour = date.fromisoformat(str(entree.get("date")))
+        except ValueError:
+            continue
+        creneaux = [int(s) for s in entree.get("slots") or [] if isinstance(s, int)]
+        if not creneaux or not entree.get("parcours"):
+            continue
+        events.append(
+            FixedEvent(day=jour, label=str(entree.get("motif") or ""), slots=creneaux,
+                       parcours_keys=[str(entree["parcours"])])
+        )
+    return events
+
+
 def load_fixed_events(data_root: Path) -> list[FixedEvent]:
     """Événements fixes de `contraintes/10_dates_fixes.json`."""
     from cal_iut.ingestion import reglages
@@ -273,7 +296,7 @@ def load_fixed_events(data_root: Path) -> list[FixedEvent]:
 
     data = _load_json(data_root / "contraintes" / _FIXED_EVENTS_PATH) or {}
     config_dir = data_root / "data" / "config"
-    events: list[FixedEvent] = []
+    events: list[FixedEvent] = _cours_de_l_autre_semestre(data_root)
     toutes: list[str] | None = None
     for entry in reglages.evenements_fixes(config_dir, data.get("evenements", [])):
         raw_date = entry.get("date")

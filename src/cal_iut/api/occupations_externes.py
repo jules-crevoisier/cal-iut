@@ -112,9 +112,11 @@ def index() -> Index:
     qui sont passées ») : une occupation d'avant aujourd'hui n'est plus
     affichée, ne prévient plus au placement, ne compte plus dans « À
     traiter ». Tous les lecteurs passent par cet index."""
+    from cal_iut.generation import autre_semestre
+
     chemin = occ.chemin_fichier()
     aujourdhui = _aujourdhui().isoformat()
-    sig = (_signature(chemin), aujourdhui)
+    sig = (_signature(chemin), aujourdhui, autre_semestre.signature())
     with _verrou:
         courant = _cache.get("index")
         if courant is not None and courant.signature == sig:
@@ -124,7 +126,12 @@ def index() -> Index:
         releve, evenements=[e for e in releve.evenements if str(e.get("date") or "") >= aujourdhui]
     )
     idx = Index(releve=releve, signature=sig)
-    for e in releve.evenements:
+    # Pendant un calcul seulement : ce que l'AUTRE groupe de semestres, en
+    # service, occupe encore (cf. `generation/autre_semestre.py`). Ces
+    # séances ne sont pas écartées comme « passées » et ne rejoignent pas
+    # `releve` : l'écran Celcat ne les compte pas.
+    internes = (autre_semestre.pour_le_calcul() or {}).get("evenements") or []
+    for e in [*releve.evenements, *(x for x in internes if isinstance(x, dict))]:
         cle = (str(e.get("type") or ""), _cle_code(e.get("type"), e.get("code")))
         iso = str(e.get("date") or "")
         if not iso or not cle[1]:
