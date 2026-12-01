@@ -47,6 +47,25 @@ def _salles_du_calcul(config_dir: Path) -> list:
         return salles
 
 
+def _salles_deja_prises(config_dir: Path, calendar, semestre: str | None) -> dict[str, set[int]]:
+    """Salles réservées par des tiers (écran Réglages) et salles prises dans
+    Celcat (autres départements, cours restants), en créneaux comptés depuis
+    le début du semestre calculé — le repère des placements du calcul.
+
+    Avant le 30/11/2026 les réservations saisies étaient comptées depuis la
+    rentrée, quel que soit le semestre : au semestre pair elles tombaient
+    cinq mois trop tôt et n'étaient donc jamais respectées."""
+    from types import SimpleNamespace
+
+    from cal_iut.api.occupations_externes import reservations_effectives
+    from cal_iut.calendar.academic import semester_week_offset
+    from cal_iut.ingestion.config_loader import load_room_reservations
+
+    decalage = semester_week_offset(calendar, semestre) if (calendar is not None and semestre) else 0
+    reservees = load_room_reservations(config_dir, calendar, decalage)
+    return reservations_effectives(SimpleNamespace(calendar=calendar, room_reservations=reservees), semestre)
+
+
 def cmd_fetch(args: argparse.Namespace) -> int:
     output = Path(args.output)
     maquette, progression = fetch_all_exports_sync()
@@ -439,6 +458,12 @@ def cmd_solve(args: argparse.Namespace) -> int:
     project_root = config_dir.parents[1]
     bundle = load_all_constraints(project_root)
     teacher_avail = merge_teacher_availability(teacher_avail, bundle.teachers)
+    # Occupation Celcat des enseignants (autres départements, cours restants) :
+    # contrainte dure, comme dans POST /solve. Fichier absent = rien à ajouter ;
+    # c'est « À régler avant de générer » qui refuse de lancer sans relevé.
+    from cal_iut.api.occupations_externes import disponibilites_avec_externes
+
+    teacher_avail = disponibilites_avec_externes(None, teacher_avail)
 
     groups = load_groups(config_dir)
     duos = load_teacher_duos(config_dir)
@@ -474,7 +499,6 @@ def cmd_solve(args: argparse.Namespace) -> int:
             fc_weekly_cap_slots=choisis["alternants"],
             teacher_weekly_cap_slots=choisis["enseignant"],
         )
-    solver = TimetableSolver(SolverConfig(**solver_config_kwargs))
     if semestre_group:
         semestre = SEMESTRE_GROUP_ANCHOR[semestre_group]
         found = {s.semestre for s in sessions}
@@ -487,6 +511,25 @@ def cmd_solve(args: argparse.Namespace) -> int:
             )
     else:
         semestre = sessions[0].semestre if sessions else None
+
+    # Salles, règles d'attribution et salles déjà prises (réservations +
+    # Celcat) : lues AVANT le calcul, qui s'en sert pour ne pas surcharger
+    # les salles uniques, puis par l'attribution des salles.
+    rooms = _salles_du_calcul(config_dir)
+    rules = parse_room_rules(load_room_assignment_rules(config_dir))
+    reservees = _salles_deja_prises(config_dir, bundle.calendar, semestre)
+    salles_rares = None
+    if args.decomposed and not args.no_rooms:
+        from cal_iut.solver import salles_rares as rares
+
+        salles_rares = rares.construire(sessions, rooms, rules, reservees)
+        solver_config_kwargs["salles_rares"] = salles_rares
+        if salles_rares:
+            print(
+                f"Salles uniques : {len(salles_rares.exigences)} séances en exigent une "
+                f"({', '.join(sorted(salles_rares.salles))})"
+            )
+    solver = TimetableSolver(SolverConfig(**solver_config_kwargs))
 
     hints = None
     if args.warm_start:
@@ -529,13 +572,6 @@ def cmd_solve(args: argparse.Namespace) -> int:
     room_data: list[dict[str, object]] = []
 
     if not args.no_rooms and result.status in ("OPTIMAL", "FEASIBLE"):
-        rooms = _salles_du_calcul(config_dir)
-        rules = parse_room_rules(load_room_assignment_rules(config_dir))
-        # Salles réservées par des tiers : le solveur ne modélise pas les
-        # salles, l'attribution est le seul endroit où les honorer.
-        from cal_iut.ingestion.config_loader import load_room_reservations
-
-        reservees = load_room_reservations(config_dir, bundle.calendar)
         with_rooms = assign_rooms(
             placements, sessions_by_id, rooms, groups, rules, duos, reserved=reservees
         )
@@ -579,6 +615,14 @@ def cmd_solve(args: argparse.Namespace) -> int:
         "placements": room_data,
         "quality": quality.__dict__ if quality else None,
     }
+    if salles_rares:
+        from cal_iut.solver.salles_rares import depassements
+
+        en_trop = depassements(
+            placements, salles_rares, {s.id: max(1, s.duration_slots) for s in sessions}
+        )
+        payload["salles_uniques"] = {"seances": len(salles_rares.exigences), "depassements": en_trop}
+        print(f"  Salles uniques : {len(en_trop)} créneau(x) avec plus de séances que de salles libres")
     output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"Solver status: {result.status}")
@@ -614,6 +658,102 @@ def cmd_load_run(args: argparse.Namespace) -> int:
     print(f"Run #{run.id} chargé (semestre={run.semestre}, {run.weeks} semaines).")
     print("Lancez: cal-iut serve")
     return 0
+
+
+def cmd_poste(args: argparse.Namespace) -> int:
+    """Calculer un semestre sur ce poste avec les données de la production,
+    puis déposer le résultat en production comme brouillon. Cf.
+    `cal_iut/generation/poste.py`."""
+    from dotenv import load_dotenv
+
+    from cal_iut.generation import poste, taches
+    from cal_iut.sync.prod import SyncError, prod_depuis_env
+
+    load_dotenv()
+
+    if args.action == "generer":
+        demande: dict[str, object] = {"semestre_group": args.semestre_group}
+        for cle in ("tentatives", "heures", "num_workers"):
+            if getattr(args, cle) is not None:
+                demande[cle] = getattr(args, cle)
+        try:
+            etat = poste.generer(demande)
+        except taches.GenerationDejaEnCours as exc:
+            print(
+                f"Une génération est déjà en cours sur ce poste ({exc.etat['id']}).\n"
+                "Si elle a été interrompue, supprimer son dossier dans data/state/generations/.",
+                file=sys.stderr,
+            )
+            return 1
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(f"\nGénération {etat['id']} : {etat['statut']}")
+        if etat.get("erreur"):
+            print(f"  {etat['erreur']}")
+        resultat = etat.get("resultat") or {}
+        if resultat:
+            print(
+                f"  {resultat['placees']} séances placées sur {resultat['a_placer']}, "
+                f"{len(resultat['non_placees'])} à placer à la main, {resultat['sans_salle']} sans salle"
+            )
+        if etat["statut"] == "terminee":
+            print("  Pour l'envoyer en production comme brouillon : cal-iut poste envoyer")
+        return 0 if etat["statut"] == "terminee" else 1
+
+    try:
+        distante = prod_depuis_env()
+    except SyncError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    try:
+        with distante:
+            if args.action == "recuperer":
+                if taches.active() is not None:
+                    print("Une génération est en cours sur ce poste : ses données ne se remplacent pas.", file=sys.stderr)
+                    return 1
+                r = distante.client.get("/generations/dossier", timeout=120.0)
+                if r.status_code != 200:
+                    print(f"Refusé par la production (HTTP {r.status_code}) : {r.text[:300]}", file=sys.stderr)
+                    return 1
+                fait = poste.installer(r.content)
+                print(f"Données de la production du {fait['exporte_le']} : {fait['fichiers']} fichier(s) déposé(s).")
+                print(f"  {len(fait['prives_appliques'])} fichier(s) privé(s) des enseignants appliqué(s) sur le dépôt.")
+                if fait["prives_appliques"] and not fait["masques_a_git"]:
+                    print("  ATTENTION : ils n'ont pas pu être masqués à git. Ne PAS les commiter (dépôt public).")
+                return 0
+
+            # action == "envoyer"
+            if args.generation:
+                try:
+                    etat = taches.lire(args.generation)
+                except taches.GenerationIntrouvable:
+                    print(f"Génération introuvable : {args.generation}", file=sys.stderr)
+                    return 1
+            else:
+                etat = poste.derniere_terminee(args.semestre_group)
+                if etat is None:
+                    print("Aucune génération terminée sur ce poste.", file=sys.stderr)
+                    return 1
+            corps = poste.planning_a_envoyer(etat)
+            print(f"Génération {etat['id']} : {len(corps['placements'])} séances placées ({corps['semestre_group']}).")
+            if not args.appliquer:
+                print("SIMULATION : rien n'est envoyé. Relancer avec `--appliquer` pour déposer le brouillon.")
+                return 0
+            r = distante.client.post("/brouillons/importer", json=corps, timeout=120.0)
+            if r.status_code != 201:
+                print(f"Refusé par la production (HTTP {r.status_code}) : {r.text[:500]}", file=sys.stderr)
+                return 1
+            recu = r.json()
+            print(
+                f"Brouillon n° {recu['run_id']} déposé : {recu['placements']} séances, "
+                f"{recu['non_placees']} non placée(s). À relire sur l'écran « Nouveau semestre »."
+            )
+            return 0
+    except SyncError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
 
 def cmd_prod(args: argparse.Namespace) -> int:
@@ -1779,6 +1919,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     prod_parser.add_argument("--detail", type=int, default=10, help="lignes affichées par catégorie")
     prod_parser.set_defaults(func=cmd_prod)
+
+    poste_parser = sub.add_parser(
+        "poste",
+        help="Calculer un semestre sur ce poste avec les données de la production (cf. generation/poste.py)",
+    )
+    poste_parser.add_argument(
+        "action",
+        choices=["recuperer", "generer", "envoyer"],
+        help="recuperer = prod -> poste (données du calcul) ; generer = calcul ici ; envoyer = brouillon -> prod",
+    )
+    poste_parser.add_argument("--semestre-group", choices=["odd", "even"], default="even")
+    poste_parser.add_argument("--tentatives", type=int, default=None)
+    poste_parser.add_argument("--heures", type=float, default=None)
+    poste_parser.add_argument("--num-workers", type=int, default=None, dest="num_workers")
+    poste_parser.add_argument("--generation", default=None, help="envoyer : identifiant (défaut : la dernière terminée)")
+    poste_parser.add_argument(
+        "--appliquer", action="store_true",
+        help="envoyer : déposer RÉELLEMENT le brouillon (sans ce drapeau, simple simulation)",
+    )
+    poste_parser.set_defaults(func=cmd_poste)
 
     lisser_parser = sub.add_parser(
         "lisser",

@@ -640,6 +640,9 @@ def _analyser_creneau(
     # Toujours : un placement valide peut porter un avertissement (enseignant
     # ou salle pris ailleurs dans Celcat — contrainte molle, 02/10/2026).
     soft.extend(validation.soft_warnings)
+    from cal_iut.api.main import _avertissement_jeudi_fi_janvier
+
+    soft.extend(_avertissement_jeudi_fi_janvier(state, session, week, day, slot))
     return _marquer(item, blocking, hard, soft)
 
 

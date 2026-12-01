@@ -81,3 +81,7 @@ data/state/sources/
 data/state/prive/
 data/state/reglages.json
 contraintes_update/*.pdf
+
+# Relevé de l occupation Celcat (déposé par le sidecar, ou par `cal-iut poste recuperer`).
+data/state/celcat_occupations_externes.json
+data/state/celcat_occupations_demande.json

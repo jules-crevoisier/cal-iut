@@ -213,3 +213,8 @@ def test_placer_sans_salle_reste_possible(etat) -> None:
     )
 
     assert reponse.status_code == 200, reponse.text
+
+
+# Ces tests placent des séances sur des semaines de l'automne 2026 : date figée
+# pour qu'ils ne dépendent pas du jour où la CI tourne (cf. conftest).
+pytestmark = pytest.mark.usefixtures("date_du_jour_figee")

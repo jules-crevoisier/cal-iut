@@ -125,3 +125,8 @@ def test_should_409_and_invent_no_code_when_ajouter_targets_an_unmapped_s3_modul
     assert set(get_state().sessions_by_id) == ids_avant
     assert chemin_yaml.read_text(encoding="utf-8") == yaml_avant
     assert cfg.modules == {"WR101": "TSBZ2104"}
+
+
+# Ces tests placent des séances sur des semaines de l'automne 2026 : date figée
+# pour qu'ils ne dépendent pas du jour où la CI tourne (cf. conftest).
+pytestmark = pytest.mark.usefixtures("date_du_jour_figee")

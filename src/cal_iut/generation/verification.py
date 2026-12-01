@@ -16,6 +16,7 @@ fait l'ouvrier au début d'une génération.
 from __future__ import annotations
 
 import json
+import os
 import warnings
 from pathlib import Path
 
@@ -99,6 +100,81 @@ def _erreur(controle: str, message: str, quoi_faire: str) -> dict:
     return {"severite": "erreur", "controle": controle, "message": message, "quoi_faire": quoi_faire, "details": []}
 
 
+ECHAPPEMENT_CELCAT = "CAL_IUT_GENERATION_SANS_CELCAT"
+
+
+def controle_celcat(racine: Path | None = None) -> list[dict]:
+    """Celcat est obligatoire : la génération évite les salles et les
+    enseignants déjà pris dans Celcat (autres départements, cours restants).
+    Sans relevé sûr, elle les croirait libres. Lecture seule : ne lit que le
+    fichier déposé par le sidecar, ne joint jamais Celcat.
+
+    Issue de secours pour un administrateur qui sait ce qu'il fait :
+    `CAL_IUT_GENERATION_SANS_CELCAT=on` (l'absence de relevé n'est alors plus
+    bloquante, mais reste signalée comme alerte)."""
+    from cal_iut.api import occupations_externes as ext
+
+    racine = racine or taches.RACINE
+    cfg = ext.config(racine / "data" / "config")
+    releve = ext.index().releve
+    age = ext.occ.age_depuis(releve.releve_le)
+    quoi_faire = (
+        "Vérifier que le service « celcat-nuit » tourne et qu'il joint Celcat (VPN), "
+        "puis cliquer sur « Relire maintenant » dans l'écran Celcat."
+    )
+    probleme: str | None = None
+    details: list[str] = []
+    if not cfg.actif:
+        probleme = "La lecture des occupations Celcat est désactivée (réglage « actif »)."
+        quoi_faire = "Réactiver la lecture dans data/config/celcat_occupations.yaml (actif: true)."
+    elif releve.absent:
+        probleme = "Aucun relevé de l'occupation Celcat : la génération croirait toutes les salles et tous les enseignants libres."
+    elif releve.erreur:
+        probleme = f"La dernière lecture de Celcat a échoué ({releve.erreur})."
+    elif releve.erreurs:
+        probleme = f"Le relevé Celcat est incomplet : {len(releve.erreurs)} lot(s) de salles ou d'enseignants n'ont pas pu être lus."
+        details = [str(e) for e in releve.erreurs[:10]]
+    elif age is not None and age > cfg.fraicheur_heures * 3600:
+        probleme = f"Le relevé Celcat date de plus de {cfg.fraicheur_heures:g} h."
+    if probleme is None:
+        return []
+    constat = _erreur("celcat.releve", probleme, quoi_faire)
+    constat["details"] = details
+    if os.environ.get(ECHAPPEMENT_CELCAT, "").lower() in ("on", "1", "true", "oui"):
+        constat["severite"] = "alerte"
+    return [constat]
+
+
+def controle_des_rattachements(racine: Path, groupe: str) -> list[dict]:
+    """Les modules que MMI Prévi range dans la mauvaise année (un module du
+    S6 chez les deuxième année) : le calcul les remet sur l'année de leur
+    semestre, et le dit ici pour que la maquette soit corrigée à la source."""
+    from cal_iut.ingestion.merge import rattachements_corriges
+    from cal_iut.ingestion.pipeline import _load_cached_or_fetch
+
+    try:
+        maquette, progression = _load_cached_or_fetch(racine / "data" / "config")
+    except Exception:  # noqa: BLE001 — déjà signalé par « chargement.sources »
+        return []
+    semestres = set(taches.GROUPES[groupe]["semestres"])
+    corriges = [r for r in rattachements_corriges(maquette, progression) if r["semestre"] in semestres]
+    if not corriges:
+        return []
+    return [{
+        "severite": "alerte",
+        "controle": "maquette.annee_du_parcours",
+        "message": (
+            f"{len(corriges)} module(s) sont rangés dans la mauvaise année dans MMI Prévi : "
+            "ils sont placés avec la promotion de leur semestre."
+        ),
+        "quoi_faire": "Corriger le parcours de ces modules dans MMI Prévi, puis récupérer la maquette.",
+        "details": [
+            f"{r['code']} ({r['semestre']}) : {r['parcours_maquette']} dans la maquette, placé avec {r['parcours']}"
+            for r in corriges
+        ],
+    }]
+
+
 def avant_de_generer(groupe: str, racine: Path | None = None) -> dict:
     """Ce qu'il reste à régler avant de générer ce groupe de semestres.
 
@@ -138,6 +214,8 @@ def avant_de_generer(groupe: str, racine: Path | None = None) -> dict:
                 racine, groupe, weeks=params["weeks"], fi_max_week=params["fi_max_week"]
             )
             constats = [c for c in rapport["constats"] if c["severite"] in ("erreur", "alerte")]
+            constats += controle_des_rattachements(racine, groupe)
+    constats = controle_celcat(racine) + constats
     constats = [{**c, "bloquant": est_bloquant(c)} for c in constats]
     constats.sort(key=lambda c: (not c["bloquant"], c["severite"] != "erreur"))
     return {

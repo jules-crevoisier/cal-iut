@@ -368,3 +368,8 @@ def test_should_keep_the_cal_iut_placement_200_when_celcat_is_blocked_or_worker_
     )
     assert down.status_code == 200, down.text
     assert any(p.session_id == "encore" for p in get_state().timetable)
+
+
+# Ces tests placent des séances sur des semaines de l'automne 2026 : date figée
+# pour qu'ils ne dépendent pas du jour où la CI tourne (cf. conftest).
+pytestmark = pytest.mark.usefixtures("date_du_jour_figee")
