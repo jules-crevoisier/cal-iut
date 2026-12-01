@@ -3438,6 +3438,7 @@ def solve_decomposed(
     if benders_rounds > 0:
         _memoriser_si_meilleur()
 
+    tours_sans_gain = 0
     for tour in range(max(0, benders_rounds)):
         if not failed_weeks:
             break
@@ -3510,8 +3511,15 @@ def solve_decomposed(
         # groupé quoi qu'interdise la coupe) et les tours 2 et 3 recalculaient
         # une vingtaine de semaines pour rien — plus de la moitié du temps du
         # run. Le rééquilibrage ci-dessous, lui, déplace ces séances.
+        # Depuis les coupes sur noyaux minimaux, un tour peut aussi révéler un
+        # autre conflit avant de gagner (mesuré le 01/12/2026 sur les données
+        # réelles) : on ne s'arrête qu'après DEUX tours de suite sans gain.
         if _seances_manquantes() >= reste_avant:
-            break
+            tours_sans_gain += 1
+            if tours_sans_gain >= 2:
+                break
+        else:
+            tours_sans_gain = 0
 
     # Restauration du meilleur état : la dernière répartition essayée n'est pas
     # forcément la meilleure (cf. commentaire ci-dessus). Comparaison sur le

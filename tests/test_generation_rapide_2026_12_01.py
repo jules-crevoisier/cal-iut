@@ -214,8 +214,8 @@ def test_une_semaine_sans_reponse_reste_retentee_par_les_passes_suivantes(monkey
 
 
 def test_les_tours_de_corrections_s_arretent_quand_ils_ne_gagnent_rien(monkeypatch):
-    """La relance déplace une séance mais la semaine 1 reste impossible :
-    aucun gain, donc pas de deuxième ni de troisième tour."""
+    """Les relances déplacent une séance mais la semaine 1 reste impossible :
+    après deux tours de suite sans gain, pas de troisième."""
     _, _, relances = _run_decompose(
         monkeypatch,
         {1: "INFEASIBLE"},
@@ -225,7 +225,7 @@ def test_les_tours_de_corrections_s_arretent_quand_ils_ne_gagnent_rien(monkeypat
             {"s0": 1, "s1": 1, "s2": 1, "s3": 0},
         ],
     )
-    assert relances == 1
+    assert relances == 2
 
 
 def test_un_tour_qui_gagne_laisse_sa_chance_au_suivant(monkeypatch):
