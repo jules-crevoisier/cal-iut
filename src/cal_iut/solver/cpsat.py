@@ -428,7 +428,12 @@ class TimetableSolver:
             )
 
         if self.config.enforce_s1_integration_week_lock:
-            add_s1_integration_week_lock(model, unlocked, session_starts)
+            from cal_iut.solver.premiere_semaine import premiere_semaine_fi
+
+            add_s1_integration_week_lock(
+                model, unlocked, session_starts,
+                min(premiere_semaine_fi(semestre), max(0, self.config.weeks - 1)),
+            )
 
         if self.config.enforce_course_min_week:
             root = self.config.data_root or Path(__file__).resolve().parents[3]

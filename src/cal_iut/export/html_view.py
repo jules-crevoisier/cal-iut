@@ -442,25 +442,33 @@ def _rule_checks(
             }
         )
 
-    # -- Semaine d'intégration, tous les FI (semaine-index 0) --
-    # Généralisé le 11/08/2026 (retour utilisateur) de "S1 uniquement" à tous
-    # les parcours FI — cf. `solver/constraints.py::add_s1_integration_week_lock`.
-    week0_hits = [
+    # -- Première semaine de cours des étudiants en formation initiale --
+    # Même valeur que le calcul (cf. `solver/premiere_semaine.py`) : une
+    # semaine d'accueil en septembre, aucune en février sans réglage.
+    from cal_iut.solver.premiere_semaine import premiere_semaine_fi
+
+    premiere = premiere_semaine_fi(next((s.semestre for s in sessions_by_id.values()), None))
+    trop_tot = [
         p for p in placements
-        if p["week"] == 0
+        if p["week"] < premiere
         and sessions_by_id.get(p["session_id"])
         and "FC" not in sessions_by_id[p["session_id"]].parcours
     ]
+    if premiere == 0:
+        detail = "Pas de semaine d'accueil pour ce semestre : les cours commencent dès la première semaine."
+    elif not trop_tot:
+        detail = f"Aucune séance des étudiants en formation initiale avant la semaine {premiere + 1} du semestre."
+    else:
+        detail = (
+            f"{len(trop_tot)} séance(s) des étudiants en formation initiale placées avant "
+            f"la semaine {premiere + 1} du semestre."
+        )
     checks.append(
         {
             "id": "s1_integration_lock",
-            "label": "Semaine d'intégration FI sans cours classique (BUT1/BUT2-DEV-FI/BUT3-DEV-FI)",
-            "status": "pass" if not week0_hits else "fail",
-            "detail": (
-                "0 séance FI en semaine-index 0 (semaine d'intégration)."
-                if not week0_hits
-                else f"{len(week0_hits)} séance(s) FI placées en semaine d'intégration."
-            ),
+            "label": "Pas de cours avant la première semaine de cours (formation initiale)",
+            "status": "pass" if not trop_tot else "fail",
+            "detail": detail,
         }
     )
 

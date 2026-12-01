@@ -869,6 +869,9 @@ def assign_weeks(
     # nécessaires (90% de la capacité) contre 21,6 (72%) étendu. Cf.
     # docs/DATA.md §33.
     fi_max_week: int | None = None,
+    # Première semaine de cours des étudiants en formation initiale (cf.
+    # `solver/premiere_semaine.py`). 1 : la semaine 0 est une semaine d'accueil.
+    fi_min_week: int = 1,
     # Semaine RELATIVE minimale par parcours FC (rentrée exacte, cf.
     # `fc_rentree_first_week_by_parcours`) — bug réel du 11/08/2026 : sans
     # cette borne, l'étage 2 peut assigner une semaine ENTIÈREMENT antérieure
@@ -931,15 +934,14 @@ def assign_weeks(
             if "FC" not in s.parcours:
                 model.add(week_var[s.id] <= fi_max_week)
 
-    # -- Semaine d'intégration, TOUS les FI (semaine-index 0) --
-    # Généralisé le 11/08/2026 (retour utilisateur) de "S1 uniquement" à tous
-    # les parcours FI — cf. `constraints.py::add_s1_integration_week_lock`
-    # pour le raisonnement complet (même règle, dupliquée ici pour l'étage 2
-    # du solveur décomposé).
-    if max_week > 0:
+    # -- Première semaine de cours des étudiants en formation initiale --
+    # Même règle que `constraints.py::add_s1_integration_week_lock`, au grain
+    # de la semaine. La valeur vient de `solver/premiere_semaine.py`.
+    fi_min_week = min(max(0, fi_min_week), max_week)
+    if fi_min_week > 0:
         for s in sessions:
             if "FC" not in s.parcours:
-                model.add(week_var[s.id] != 0)
+                model.add(week_var[s.id] >= fi_min_week)
 
     # -- Rentrée exacte des parcours FC : aucune semaine ENTIÈREMENT
     # antérieure (cf. docstring de `fc_min_week` ci-dessus et
@@ -1461,6 +1463,7 @@ def assign_weeks(
                     w for w in range(weeks)
                     if physical[w] - physical_margin >= 1
                     and (is_fc or fi_max_week is None or w <= fi_max_week)
+                    and (is_fc or w >= fi_min_week)
                     and (not is_fc or not fc_min_week or w >= fc_min_week.get(parcours_sample, 0))
                 ]
                 for par_semaine in par_module.values():
@@ -2642,6 +2645,7 @@ def _rebalance_failed_weeks(
     # n'en avait laissé passer aucune). Même mécanisme de fuite que
     # `allowed_weeks_by_parcours` (FC) ci-dessus, côté FI cette fois.
     fi_max_week: int | None = None,
+    fi_min_week: int = 1,
     eval_min_week: dict[str, int] | None = None,
     content_max_week: dict[str, int] | None = None,
     # cf. `_date_window_weeks_by_session` : sans cette borne, le rééquilibrage
@@ -2723,8 +2727,8 @@ def _rebalance_failed_weeks(
         return cap
 
     def fits(session: SessionToPlace, target_w: int) -> bool:
-        if target_w == 0 and "FC" not in session.parcours and weeks > 1:
-            return False  # semaine d'intégration, tous les FI (verrou dur, cf. add_s1_integration_week_lock)
+        if target_w < min(fi_min_week, weeks - 1) and "FC" not in session.parcours:
+            return False  # avant la première semaine de cours (cf. solver/premiere_semaine.py)
         if fc_min_week is not None and "FC" in session.parcours:
             min_w = fc_min_week.get(session.parcours)
             if min_w is not None and target_w < min_w:
@@ -3323,6 +3327,9 @@ def solve_decomposed(
     fc_min_week = fc_rentree_first_week_by_parcours(
         planning, calendar.date_to_week_day_any, week_offset
     )
+    from cal_iut.solver.premiere_semaine import premiere_semaine_fi
+
+    fi_min_week = premiere_semaine_fi(semestre)
 
     # Dérogation ciblée au plafond hebdomadaire (14/08/2026, cf.
     # `WeeklyCapException`, `assign_weeks::cap_exceptions`, docs/DATA.md §62).
@@ -3386,7 +3393,7 @@ def solve_decomposed(
         time_limit_seconds=week_assignment_time_limit,
         num_workers=num_workers,
         random_seed=random_seed,
-        fi_max_week=fi_max_week,
+        fi_max_week=fi_max_week, fi_min_week=fi_min_week,
         fc_min_week=fc_min_week,
         cap_exceptions=cap_exceptions,
         physical_margin=physical_margin,
@@ -3609,7 +3616,7 @@ def solve_decomposed(
             fi_cap_slots=stage2_fi_cap, fc_cap_slots=stage2_fc_cap,
             time_limit_seconds=week_assignment_time_limit,
             num_workers=num_workers, random_seed=random_seed + 1000 * (tour + 1),
-            fi_max_week=fi_max_week, fc_min_week=fc_min_week,
+            fi_max_week=fi_max_week, fi_min_week=fi_min_week, fc_min_week=fc_min_week,
             cap_exceptions=cap_exceptions, physical_margin=physical_margin,
             spread_weight=spread_weight, forbidden_combinations=coupes,
             planning_event_blocked=planning_event_blocked,
@@ -3761,7 +3768,7 @@ def solve_decomposed(
                 allowed_weeks_by_parcours=allowed_weeks_by_parcours,
                 physical_by_parcours=physical_by_parcours,
                 fc_min_week=fc_min_week,
-                fi_max_week=fi_max_week,
+                fi_max_week=fi_max_week, fi_min_week=fi_min_week,
                 eval_min_week=eval_min_week,
                 content_max_week=content_max_week,
                 date_window_weeks=date_window_weeks,
@@ -3845,7 +3852,7 @@ def solve_decomposed(
             allowed_weeks_by_parcours=allowed_weeks_by_parcours,
             physical_by_parcours=physical_by_parcours,
             fc_min_week=fc_min_week,
-            fi_max_week=fi_max_week,
+            fi_max_week=fi_max_week, fi_min_week=fi_min_week,
             cap_exceptions=cap_exceptions,
             capacite_enseignants=capacite_enseignants,
             # Les fenêtres de dates restent, elles, TOUJOURS respectées : ce

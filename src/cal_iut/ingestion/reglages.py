@@ -51,7 +51,7 @@ from cal_iut.celcat.fichiers import ecrire_json, lire_json_etat
 
 NOMS = ("salles_reservees", "indisponibilites", "dates_sae", "seances_annulees", "doubles_seances", "periodes_modules", "dates_semestres",
     "repartitions", "ordres_enseignants", "duos", "fins_alternants", "parametres_calcul", "semaines_types", "sae_par_le_calcul", "phases_sae", "plafonds_hebdo", "effectifs", "salles", "regles_salles", "evenements_fixes", "presence_alternants", "cours_hors_maquette", "annees", "annee_en_cours",
-    "disponibilites_exclusives", "modules_non_dispenses", "compacter_journee", "projets_modules",
+    "disponibilites_exclusives", "modules_non_dispenses", "compacter_journee", "projets_modules", "premiere_semaine_fi",
 )
 NB_CRENEAUX = 6
 
@@ -760,6 +760,27 @@ def ajouter_phase_sae(config_dir: Path, entree: dict, par: str) -> dict:
 
 def retirer_phase_sae(config_dir: Path, identifiant: str) -> bool:
     return retirer(config_dir, "phases_sae", identifiant, livree=False)
+
+
+# ── Première semaine de cours des étudiants en formation initiale ─────
+
+
+def premiere_semaine_fi(config_dir: Path) -> dict[str, int]:
+    """La première semaine de cours saisie, par groupe de semestres (cf.
+    `solver/premiere_semaine.py`)."""
+    return {
+        str(a["groupe"]): a["semaine"]
+        for a in _lire(config_dir)["premiere_semaine_fi"]["ajouts"]
+        if a.get("groupe") and isinstance(a.get("semaine"), int) and not isinstance(a.get("semaine"), bool)
+    }
+
+
+def definir_premiere_semaine_fi(config_dir: Path, groupe: str, semaine: int | None, par: str) -> None:
+    """Remplace la semaine saisie pour ce groupe ; `None` : celle d'origine."""
+    from cal_iut.solver.premiere_semaine import valider
+
+    entree = None if semaine is None else {"semaine": valider(semaine)}
+    _remplacer(config_dir, "premiere_semaine_fi", groupe, entree, par)
 
 
 # ── Plafonds hebdomadaires du calcul ──────────────────────────────────

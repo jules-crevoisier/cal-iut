@@ -1230,7 +1230,7 @@ méthodes d'écriture et de suppression. Aucune coordonnée d'écran. Voir [CELC
 | **Créneau (slot)** | Une des 6 plages de 1h30 d'une journée, numérotées 0 à 5 (8h à 18h30, pause 12h30-14h). |
 | **Semaine index** | Numéro utilisé par le solveur et les fichiers : 0 = semaine du 31 août 2026. Les semaines entièrement fermées n'ont pas d'index. |
 | **Semaine N** | Numéro « département » affiché dans l'appli : Semaine 1 = semaine du 24 août 2026. Continu, vacances comprises. |
-| **Semaine d'intégration** | Index 0 (Semaine 2, 31 août-4 septembre) : aucun cours pour les FI. |
+| **Première semaine de cours (FI)** | Semestre impair : index 1, l'index 0 (31 août-4 septembre) est la semaine d'accueil. Semestre pair : index 0, pas de semaine d'accueil en février. Réglable par groupe de semestres (`solver/premiere_semaine.py`, réglage `premiere_semaine_fi`). |
 | **SAE** | Situation d'apprentissage et d'évaluation : projet sur des journées entières (codes `WS`, `WSA`). |
 | **Journée SAE (sanctuarisée)** | Journée réservée à une SAE : aucun cours classique pour ce parcours. |
 | **PAC** | Pratique artistique et culturelle : le jeudi après-midi des FI, réservé, jamais placé par le solveur. |
@@ -1280,7 +1280,7 @@ En mode décomposé, plusieurs poids mous sont fixés dans `solver/decomposed.py
 | Règle | Type | Manuel | Où c'est réglé |
 |---|---|---|---|
 | Pas de cours pendant les vacances et jours fériés (dont 1er et 8 mai 2027) | Dur | Refusé | `02_calendrier_iut.json` (`enforce_calendar`) |
-| Semaine d'intégration (index 0) sans cours pour tous les FI | Dur | Non vérifié | Code (`enforce_s1_integration_week_lock`) |
+| Pas de cours des FI avant leur première semaine de cours (index 1 à l'impair, 0 au pair, réglable) | Dur | Non vérifié | Code (`enforce_s1_integration_week_lock`) |
 | FC : aucun cours avant la rentrée exacte du parcours | Dur | Refusé | `10_dates_fixes.json` (événement « Rentrée ») |
 | FC : cours seulement les semaines de présence à l'IUT | Dur | Refusé | `03_calendrier_alternance_officiel.json` |
 | FI : jeudi 14h-18h30 réservé aux PAC | Dur | Refusé | Code (`enforce_thursday_pac_lock`) |
