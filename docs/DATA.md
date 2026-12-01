@@ -1441,6 +1441,13 @@ BUT3-CREACOM-FC a alors 38 jours libres, soit 228 créneaux. Les parcours FI ne 
 - Mesure du 01/12/2026, semestre pair, 4 processeurs, mêmes données et même graine : 43 min avant, 8 min 18 après,
   1 497 séances placées sur 1 497 dans les deux cas, préférences équivalentes (81 trous contre 100, 24 créneaux
   de salle unique surchargés contre 22).
+- L'étape qui choisit la semaine de chaque séance compte les créneaux réels de chaque enseignant **pour le public
+  de la séance** : sa disponibilité, moins ses indisponibilités datées, moins les journées SAE et les événements
+  du parcours ou du groupe concerné. Un enseignant sans créneau une semaine n'y reçoit aucune séance. Le
+  rééquilibrage applique la même capacité. Avant le 01/12/2026, une seule séance mal comptée (enseignante du
+  vendredi après-midi, groupe en SAE ce vendredi-là) rendait toute la semaine impossible : 724 séances placées
+  sur 1 498 sur les données réelles du pair. Si ces créneaux ne suffisent pas, le calcul s'arrête tout de suite
+  avec `WEEK_ASSIGNMENT_INFEASIBLE` : c'est un conflit de données (dates de SAE, disponibilités) à corriger.
 - Les résultats sont appliqués dans l'ordre des semaines : le parallélisme lui-même ne change pas le résultat.
 - **Mais le résultat n'est pas reproductible** : avec une limite de temps et plusieurs workers, CP-SAT varie
   d'un run à l'autre, malgré une graine fixe (`random_seed=2027`). Deux runs identiques peuvent différer.
