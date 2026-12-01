@@ -237,6 +237,27 @@ def _split_cpu_budget(num_workers: int, n_weeks: int = 1_000_000) -> tuple[int, 
     return parallelism, workers_per_week
 
 
+def _marge_enseignant(creneaux_disponibles: int, marge: int) -> int:
+    """
+    Marge laissée sous la disponibilité d'un enseignant pour une semaine
+    (cf. `assign_weeks::physical_margin`), proportionnée à cette disponibilité.
+
+    La marge fixe de 2 créneaux sert à laisser de la liberté d'entrelacement à
+    un enseignant presque plein (20 séances pour 21 créneaux). Appliquée telle
+    quelle à un vacataire qui ne vient qu'une demi-journée, elle lui retirait
+    les deux tiers de son temps : JBA, disponible le vendredi après-midi
+    (3 créneaux), ne pouvait recevoir qu'UNE séance par semaine, et ses 12 TD
+    à finir avant une date rendaient toute la répartition impossible
+    (`WEEK_ASSIGNMENT_INFEASIBLE` en 6 s, run du pair du 01/12/2026).
+
+    Un créneau de marge par tranche de 5 créneaux disponibles, plafonné à la
+    marge demandée : 0 jusqu'à 4 créneaux, 1 de 5 à 9, la marge entière à
+    partir de 10 — donc rien ne change pour un enseignant présent deux jours
+    ou plus.
+    """
+    return max(0, min(marge, creneaux_disponibles // 5))
+
+
 def _teacher_available_slots_by_week(
     teacher_availability: list[TeacherAvailability] | None,
     weeks: int,
@@ -1077,7 +1098,10 @@ def assign_weeks(
             phys = availability_by_week.get((teacher_code, w))
             if phys is None:
                 phys = _default_teacher_slots(w, thursday_pm=True)
-            model.add(sum(terms) <= min(teacher_weekly_cap_slots, max(1, phys - physical_margin)))
+            model.add(
+                sum(terms)
+                <= min(teacher_weekly_cap_slots, max(1, phys - _marge_enseignant(phys, physical_margin)))
+            )
 
             # Second plafond, sur les seules séances FI : elles n'ont pas accès
             # au jeudi après-midi (cf. le commentaire sur `availability_by_week`).
@@ -1088,7 +1112,10 @@ def assign_weeks(
                 if phys_fi < phys:
                     model.add(
                         sum(fi_terms)
-                        <= min(teacher_weekly_cap_slots, max(1, phys_fi - physical_margin))
+                        <= min(
+                            teacher_weekly_cap_slots,
+                            max(1, phys_fi - _marge_enseignant(phys_fi, physical_margin)),
+                        )
                     )
 
     # -- SAE : semaine entièrement bloquée pour un parcours -> exclue pour ses cours classiques --
