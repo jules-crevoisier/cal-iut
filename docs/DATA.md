@@ -1429,8 +1429,18 @@ BUT3-CREACOM-FC a alors 38 jours libres, soit 228 créneaux. Les parcours FI ne 
 ### Vitesse et reproductibilité
 
 - La grille : 6 créneaux × 5 jours × 19 semaines = 570 positions par groupe et par semestre.
-- Le solveur utilise tous les processeurs. En mode décomposé : 4 semaines résolues en même temps, 4 « workers » chacune
-  (16 processeurs : 4 × 4). Les semaines sont indépendantes une fois leur contenu fixé.
+- Le solveur utilise tous les processeurs. En mode décomposé, dès 4 processeurs : 2 « workers » par semaine et autant
+  de semaines en même temps que possible (16 processeurs : 8 × 2). Les semaines sont indépendantes une fois leur
+  contenu fixé. Une semaine restée sans solution après 20 s est reprise seule, avec tous les processeurs : c'est
+  ce qu'il faut pour prouver qu'elle est impossible.
+- Une semaine s'arrête avant sa limite de temps quand son horaire ne s'améliore plus (au moins 6 s sans progrès,
+  et au moins autant que le temps mis à trouver le dernier progrès). Avant le 01/12/2026, chaque semaine attendait
+  la limite : 35 minutes d'attente sur un calcul de 54.
+- Une semaine prouvée impossible n'est jamais recalculée tant que son contenu ne change pas, et un tour de
+  corrections (coupes) qui ne gagne rien arrête les suivants.
+- Mesure du 01/12/2026, semestre pair, 4 processeurs, mêmes données et même graine : 43 min avant, 8 min 18 après,
+  1 497 séances placées sur 1 497 dans les deux cas, préférences équivalentes (81 trous contre 100, 24 créneaux
+  de salle unique surchargés contre 22).
 - Les résultats sont appliqués dans l'ordre des semaines : le parallélisme lui-même ne change pas le résultat.
 - **Mais le résultat n'est pas reproductible** : avec une limite de temps et plusieurs workers, CP-SAT varie
   d'un run à l'autre, malgré une graine fixe (`random_seed=2027`). Deux runs identiques peuvent différer.
