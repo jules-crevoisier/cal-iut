@@ -126,7 +126,23 @@ describe("Type de salle d’un module", () => {
       session_types: ["TD"],
       type_prefere: "amphi",
       type_repli: "",
+      salles: [],
     });
+  });
+
+  it("nomme une ou deux salles précises, sans type préféré", async () => {
+    const appels = stubFetch();
+    const onChange = vi.fn();
+    const salle = (id: string, label: string) => ({ ...(DONNEES.salles?.[0] ?? {}), id, label });
+    const donnees = { ...DONNEES, salles: [salle("h103", "H.103"), salle("h005", "H.005")] } as ReglagesReponse;
+    render(<SallesDesModules modules={MODULES} donnees={donnees} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText("Module"), { target: { value: "WR104" } });
+    fireEvent.change(screen.getByLabelText("Salle précise (facultatif)"), { target: { value: "h103" } });
+    fireEvent.change(screen.getByLabelText("Deuxième salle (facultatif)"), { target: { value: "h005" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter la règle" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const appel = appels.find((a) => a.init?.method === "POST");
+    expect(JSON.parse(String(appel?.init?.body))).toMatchObject({ type_prefere: "", salles: ["h103", "h005"] });
   });
 
   it("liste les règles saisies et permet de les retirer", async () => {

@@ -391,6 +391,7 @@ def retablir_seance(config_dir: Path, session_id: str, *, livree: bool) -> None:
 REGLES_DE_MODULES = ("doubles_seances", "periodes_modules", "repartitions", "ordres_enseignants", "duos", "projets_modules")
 MODES_DE_REPARTITION = ("alterne", "par_groupes", "sequentiel")
 TYPES_DE_SEANCE = ("CM", "TD", "TP")
+SALLES_NOMMEES_MAXI = 4
 
 
 def regles_de_modules(config_dir: Path, nom: str) -> list[dict]:
@@ -934,7 +935,7 @@ def regles_salles(config_dir: Path) -> list[dict]:
     """Les règles « ce module va dans ce type de salle » saisies à l'écran."""
     return [
         dict(a) for a in _lire(config_dir)["regles_salles"]["ajouts"]
-        if a.get("id") and a.get("course_code") and a.get("type_prefere")
+        if a.get("id") and a.get("course_code") and (a.get("type_prefere") or a.get("salles"))
     ]
 
 
@@ -949,13 +950,22 @@ def ajouter_regle_salle(config_dir: Path, entree: dict, par: str) -> dict:
         raise ReglageInvalide("Cochez au moins un type de séance (CM, TD ou TP).")
     prefere = str(entree.get("type_prefere") or "").strip()
     repli = str(entree.get("type_repli") or "").strip()
-    if not prefere:
-        raise ReglageInvalide("Choisissez le type de salle préféré.")
+    # Salles nommées, dans l'ordre de préférence : « ce TP va en H.103, sinon
+    # en H.005 » (demande de Jules du 02/12/2026, TP de WR207).
+    salles: list[str] = []
+    for salle in entree.get("salles") or []:
+        salle = str(salle or "").strip()
+        if salle and salle not in salles:
+            salles.append(salle)
+    if len(salles) > SALLES_NOMMEES_MAXI:
+        raise ReglageInvalide(f"Pas plus de {SALLES_NOMMEES_MAXI} salles nommées par règle.")
+    if not prefere and not salles:
+        raise ReglageInvalide("Choisissez le type de salle préféré, ou nommez les salles voulues.")
     if repli == prefere:
         repli = ""
     propre = {
         "id": uuid.uuid4().hex[:12], "course_code": code, "session_types": types,
-        "type_prefere": prefere, "type_repli": repli, "demande_par": par,
+        "type_prefere": prefere, "type_repli": repli, "salles": salles, "demande_par": par,
         "le": datetime.now(timezone.utc).date().isoformat(),
     }
     with _verrou:

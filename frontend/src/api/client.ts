@@ -1294,6 +1294,8 @@ export interface RegleDeSalle {
   session_types: string[];
   type_prefere: string;
   type_repli: string;
+  /** Salles nommées (identifiants), dans l'ordre de préférence. */
+  salles?: string[];
   demande_par: string;
 }
 
@@ -1302,6 +1304,7 @@ export async function ajouterRegleDeSalle(regle: {
   session_types: string[];
   type_prefere: string;
   type_repli: string;
+  salles?: string[];
 }): Promise<ReglagesReponse> {
   return request<ReglagesReponse>("/reglages/regles-salles", { method: "POST", body: JSON.stringify(regle) });
 }

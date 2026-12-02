@@ -541,8 +541,10 @@ def revenir_a_l_effectif_d_origine(groupe_id: str, request: Request) -> dict:
 class RegleSalleRequest(BaseModel):
     course_code: str
     session_types: list[str] = Field(default_factory=list)
-    type_prefere: str
+    type_prefere: str = ""
     type_repli: str = ""
+    # Salles nommées (identifiants), dans l'ordre de préférence.
+    salles: list[str] = Field(default_factory=list)
 
 
 @router.post("/regles-salles", status_code=201)
@@ -550,8 +552,11 @@ def regler_la_salle_d_un_module(body: RegleSalleRequest, request: Request) -> di
     """« Ce module va dans ce type de salle » : la règle passe devant
     celles livrées avec l'application, pour les séances qu'elle vise."""
     choisis = {t.value for t in RoomType if t not in _TYPES_NON_CHOISIS}
-    if body.type_prefere not in choisis or (body.type_repli and body.type_repli not in choisis):
+    if (body.type_prefere and body.type_prefere not in choisis) or (body.type_repli and body.type_repli not in choisis):
         raise HTTPException(422, "Type de salle inconnu.")
+    connues = {s["id"] for s in _salles()}
+    if any(s not in connues for s in body.salles):
+        raise HTTPException(422, "Salle inconnue.")
     try:
         reglages.ajouter_regle_salle(_config(), body.model_dump(), _par(request))
     except reglages.ReglageInvalide as exc:
