@@ -27,15 +27,17 @@ un peu moins global. cf. §14 pour le comparatif chiffré.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 import warnings
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ortools.sat.python import cp_model
 
@@ -105,6 +107,9 @@ from cal_iut.solver.objectives import (
     add_teacher_monthly_clustering_penalties,
 )
 from cal_iut.solver.resources import add_student_and_teacher_no_overlap, build_student_cohorts
+
+if TYPE_CHECKING:
+    from cal_iut.solver.journee_etudiant import Preferences
 
 SLOTS_PER_WEEK = DAYS_PER_WEEK * SLOTS_PER_DAY
 
@@ -404,8 +409,17 @@ def _physical_slots_by_week(
     presence_days: set[tuple[int, int]] | None,
     is_fc: bool,
     event_slots: set[tuple[int, int, int]] | None = None,
+    plafond_jour_partage: int | None = None,
 ) -> list[int]:
     """
+    `plafond_jour_partage` : créneaux de cours qu'un étudiant du parcours peut
+    avoir un jour où la promotion est déjà prise en partie (`event_slots` :
+    cours de l'autre groupe de semestres, événement). Ces jours-là ne restent
+    ouverts que les créneaux qui n'y font pas dépasser ce nombre : les
+    alternants suivent l'impair jusqu'à la mi-mars, et le pair remplissait
+    leurs journées de 8 h à 18 h 30 autour de lui. `None` : tout créneau
+    libre compte.
+
     Nombre de créneaux RÉELLEMENT enseignables par semaine pour ce parcours :
     jours ouvrables restants une fois retirés les jours fériés, les journées
     SAE sanctuarisées et — pour la FI seulement — le jeudi après-midi réservé
@@ -442,9 +456,16 @@ def _physical_slots_by_week(
         # 01/12/2026, sur les données réelles du pair, l'étage 2 remplissait
         # une cohorte à son plafond dans une semaine où un événement lui
         # retirait des créneaux, et l'étage 3 prouvait la semaine impossible.
+        retires = 0
         if event_slots:
-            ouverts -= {(d, k) for (wk, d, k) in event_slots if wk == w}
-        result.append(len(ouverts))
+            pris = {(d, k) for (wk, d, k) in event_slots if wk == w} & ouverts
+            ouverts -= pris
+            if plafond_jour_partage is not None:
+                for d in {d for d, _ in pris}:
+                    libres = sum(1 for jour, _ in ouverts if jour == d)
+                    deja = sum(1 for jour, _ in pris if jour == d)
+                    retires += libres - min(libres, max(0, plafond_jour_partage - deja))
+        result.append(len(ouverts) - retires)
     return result
 
 
@@ -742,6 +763,15 @@ RYTHME_MODULE_PAR_SEMAINE = 4
 class WeekAssignmentResult:
     status: str
     week_by_session: dict[str, int] = field(default_factory=dict)
+    # Valeur de l'objectif de la répartition et part due au lissage de la
+    # charge : pour comparer deux runs sans deviner.
+    objectif: int = 0
+    cout_lissage: int = 0
+    objectif_par_famille: dict[str, int] = field(default_factory=dict)
+    # Débuts des alternants tenus en dur, et ceux qui ne sont qu'une
+    # préférence faute de place (cf. `assign_weeks::debut_alternants`).
+    debuts_tenus: dict[str, int] = field(default_factory=dict)
+    debuts_souples: dict[str, int] = field(default_factory=dict)
 
 
 def weekly_cap_exceptions_by_parcours_week(
@@ -884,6 +914,19 @@ def assign_weeks(
     # semaines infaisables au lieu d'en soulager. Étaler n'est pas le remède.
     comfort_margin: int = 3,
     comfort_weight: int = 0,
+    # Charge d'un étudiant lissée d'une semaine à l'autre : chaque semaine
+    # entièrement ouverte vise la part du semestre que sa capacité représente.
+    # Un créneau sous cette cible ou au-dessus (tolérance déduite) coûte ce
+    # poids, réparti entre les cohortes du parcours ; le double sous la moitié
+    # de la cible. 0 = désactivé. Vient EN PLUS de la semaine visée par chaque
+    # séance (`semaine_visee`), qui fait l'essentiel du lissage. Mesuré sur le
+    # semestre pair réel (02/12/2026, 3 graines, 4 cœurs) : charge d'un BUT1
+    # entre 13 et 20 créneaux sur les semaines ouvertes (2 à 21 avant), même
+    # durée, aucune semaine sans solution. Compté par cohorte et sans la
+    # semaine visée par capacité, ce terme triplait le chevauchement entre
+    # modules à ordonner : ne pas le renforcer sans mesurer.
+    charge_lissee_weight: int = 40,
+    charge_lissee_tolerance: int = 2,
     eval_clustering_weight: int = 30,
     time_limit_seconds: float = 180,
     num_workers: int | None = None,
@@ -949,6 +992,15 @@ def assign_weeks(
     # un interdit : mesuré le 01/12/2026, un plafond strict à 4 rend la
     # répartition réelle impossible (modules comprimés par leurs dates).
     module_pace_weight: int = 150,
+    # Semaine à partir de laquelle chaque parcours en alternance peut avoir
+    # cours (cf. `solver/debut_alternants.py`) : le pair ne se glisse pas
+    # autour des cours de l'impair. Dure pour un parcours dont toutes les
+    # séances tiennent dans les semaines qui restent ; sinon, ou si
+    # `debut_alternants_dur` est faux, chaque séance placée avant coûte
+    # `debut_alternants_weight`.
+    debut_alternants: dict[str, int] | None = None,
+    debut_alternants_dur: bool = True,
+    debut_alternants_weight: int = 400,
 ) -> WeekAssignmentResult:
     """Étage 2 : une semaine par séance (domaine ~n_weeks, pas ~n_weeks*30)."""
     model = cp_model.CpModel()
@@ -957,6 +1009,21 @@ def assign_weeks(
         s.id: model.new_int_var(0, max_week, f"wk_{s.id}") for s in sessions
     }
     session_index = {s.id: s for s in sessions}
+    # « Cette séance est dans cette semaine » : UN SEUL booléen par couple,
+    # partagé par tous les plafonds et pénalités qui en ont besoin. Chaque
+    # plafond créait le sien (155 000 variables pour 27 000 après
+    # simplification sur le semestre pair réel).
+    indicateurs_de_semaine: dict[tuple[str, int], cp_model.IntVar] = {}
+
+    def dans(sid: str, w: int) -> cp_model.IntVar:
+        ind = indicateurs_de_semaine.get((sid, w))
+        if ind is None:
+            ind = model.new_bool_var(f"dans_{sid}_w{w}")
+            model.add(week_var[sid] == w).only_enforce_if(ind)
+            model.add(week_var[sid] != w).only_enforce_if(ind.Not())
+            indicateurs_de_semaine[(sid, w)] = ind
+        return ind
+
     # `LinearExpr` et non `IntVar` : certaines pénalités sont pondérées
     # directement (`var * poids`) au lieu de passer par une variable
     # intermédiaire — moins de variables pour le même modèle.
@@ -1041,9 +1108,7 @@ def assign_weeks(
             continue
         indicateurs = []
         for i, sid in enumerate(presents):
-            ind = model.new_bool_var(f"coupe{numero}_{i}")
-            model.add(week_var[sid] == semaine_ko).only_enforce_if(ind)
-            model.add(week_var[sid] != semaine_ko).only_enforce_if(ind.Not())
+            ind = dans(sid, semaine_ko)
             indicateurs.append(ind)
         model.add(sum(indicateurs) <= len(presents) - 1)
 
@@ -1127,16 +1192,7 @@ def assign_weeks(
     # Des séances à faire dans l'ordre ne partagent pas une semaine où les
     # créneaux ne permettent pas de les ordonner (cf.
     # `_CapaciteEnseignants.regles_d_ordre`).
-    dans_la_semaine: dict[tuple[str, int], cp_model.IntVar] = {}
-
-    def _dans(sid: str, w: int) -> cp_model.IntVar:
-        cle = (sid, w)
-        if cle not in dans_la_semaine:
-            ind = model.new_bool_var(f"ordwk_{sid}_w{w}")
-            model.add(week_var[sid] == w).only_enforce_if(ind)
-            model.add(week_var[sid] != w).only_enforce_if(ind.Not())
-            dans_la_semaine[cle] = ind
-        return dans_la_semaine[cle]
+    _dans = dans
 
     for pivot, autres, w, k in capacite_enseignants.regles_d_ordre(sessions, groups, weeks):
         if k == 0 and len(autres) == 1:
@@ -1291,9 +1347,7 @@ def assign_weeks(
                 def _dans_la_semaine(ids: list[str], w: int = w) -> list[cp_model.IntVar]:
                     indicateurs = []
                     for sid in ids:
-                        ind = model.new_bool_var(f"duowk_{sid}_w{w}")
-                        model.add(week_var[sid] == w).only_enforce_if(ind)
-                        model.add(week_var[sid] != w).only_enforce_if(ind.Not())
+                        ind = dans(sid, w)
                         indicateurs.append(ind)
                     return indicateurs
 
@@ -1420,10 +1474,68 @@ def assign_weeks(
             for key in presence.parcours_keys:
                 presence_days_by_parcours[key] = days_set
 
+    # -- Début du semestre des alternants (cf. `debut_alternants`) --
+    debuts_tenus: dict[str, int] = {}
+    debuts_souples: dict[str, int] = {}
+    if debut_alternants and cohorts:
+        parcours_du_groupe = {g.id: g.parcours for g in groups}
+        tient: dict[str, bool] = {}
+        for cohort_ids in cohorts.values():
+            parcours = next((parcours_du_groupe[g] for g in cohort_ids if g in parcours_du_groupe), "")
+            debut = debut_alternants.get(parcours)
+            if debut is None or "FC" not in parcours:
+                continue
+            a_placer = sum(
+                max(1, s.duration_slots) for s in sessions if cohort_ids.intersection(s.group_ids)
+            )
+            if not a_placer:
+                continue
+            fermes = set(blocked_by_parcours.get(parcours, set()))
+            for gid in cohort_ids:
+                fermes |= (blocked_by_group or {}).get(gid, set())
+            ouverts = _physical_slots_by_week(
+                parcours, weeks, calendar, week_offset, fermes,
+                presence_days_by_parcours.get(parcours), True,
+                _evenements_du_parcours(planning_event_blocked, parcours),
+            )
+            place = sum(
+                min(max(fc_cap_slots, (cap_exceptions or {}).get((parcours, w), 0)), ouverts[w] - physical_margin)
+                for w in range(min(debut, weeks), weeks)
+                if ouverts[w] - physical_margin >= 1
+            )
+            tient[parcours] = tient.get(parcours, True) and a_placer <= place
+        for parcours, ok in tient.items():
+            cible = debuts_tenus if ok and debut_alternants_dur else debuts_souples
+            cible[parcours] = min(debut_alternants[parcours], max_week)
+        for s in sessions:
+            if s.parcours in debuts_tenus:
+                model.add(week_var[s.id] >= debuts_tenus[s.parcours])
+            elif s.parcours in debuts_souples and debut_alternants_weight > 0:
+                avant = model.new_bool_var(f"debutalt_{s.id}")
+                model.add(week_var[s.id] >= debuts_souples[s.parcours]).only_enforce_if(avant.Not())
+                objective_terms.append(avant * debut_alternants_weight)
+        if debuts_tenus:
+            # Les semaines d'avant sont fermées pour tout le reste du modèle
+            # (semaines visées, lissage) comme avant une rentrée.
+            fc_min_week = {
+                **(fc_min_week or {}),
+                **{p: max(w, (fc_min_week or {}).get(p, 0)) for p, w in debuts_tenus.items()},
+            }
+
     numero_exces = 0
+    termes_lissage: list[cp_model.LinearExpr] = []
+    # Plafond de créneaux par jour des préférences de la journée des
+    # étudiants (cf. `solver/journee_etudiant.py`).
+    from cal_iut.solver.journee_etudiant import preferences_du_semestre
+
+    journee = preferences_du_semestre(next((s.semestre for s in sessions), None))
     # -- Plafond horaire hebdomadaire (dur, direct sur week_var) --
     if cohorts:
         group_by_id = {g.id: g for g in groups}
+        cohortes_du_parcours: Counter[str] = Counter(
+            next((group_by_id[gid].parcours for gid in ids if gid in group_by_id), "")
+            for ids in cohorts.values()
+        )
         for resource_key, cohort_ids in cohorts.items():
             cohort_sessions = [s for s in sessions if cohort_ids.intersection(s.group_ids)]
             if not cohort_sessions:
@@ -1459,9 +1571,26 @@ def assign_weeks(
                 is_fc,
                 _evenements_du_parcours(planning_event_blocked, parcours_sample),
             )
+            # Ce que la semaine reçoit sans faire dépasser à l'étudiant son
+            # plafond de créneaux les jours déjà pris en partie par l'autre
+            # groupe de semestres. Préférence et non plafond : en dur, les
+            # BUT2 en alternance n'avaient plus assez de semaines (mesuré le
+            # 02/12/2026, répartition impossible avec la marge).
+            sans_depasser = (
+                _physical_slots_by_week(
+                    parcours_sample, weeks, calendar, week_offset,
+                    combined_blocked_days,
+                    presence_days_by_parcours.get(parcours_sample),
+                    is_fc,
+                    _evenements_du_parcours(planning_event_blocked, parcours_sample),
+                    plafond_jour_partage=journee.plafond(parcours_sample),
+                )
+                if journee.depassement else physical
+            )
             par_module: dict[tuple[str, str], dict[int, list[cp_model.IntVar]]] = defaultdict(
                 lambda: defaultdict(list)
             )
+            charge_de_la_semaine: dict[int, tuple[int, object]] = {}
             for w in range(weeks):
                 # Le plafond nominal (22 FI / 23 FC) ne suffit pas seul : une
                 # semaine dont 3 jours sur 5 sont sanctuarisés SAE n'offre
@@ -1497,15 +1626,20 @@ def assign_weeks(
                 cap_w = min(effective_cap, max(1, physical[w] - physical_margin))
                 terms = []
                 for s in cohort_sessions:
-                    ind = model.new_bool_var(f"capwk_{safe_key}_{s.id}_w{w}")
-                    model.add(week_var[s.id] == w).only_enforce_if(ind)
-                    model.add(week_var[s.id] != w).only_enforce_if(ind.Not())
+                    ind = dans(s.id, w)
                     duration = max(1, s.duration_slots)
                     terms.append(ind * duration if duration != 1 else ind)
                     if module_pace_cap > 0 and not s.is_unplaced_sae:
                         par_module[(s.course_code, s.semestre)][w].append(ind)
                 if terms:
                     model.add(sum(terms) <= cap_w)
+                    charge_de_la_semaine[w] = (cap_w, sum(terms))
+                    if sans_depasser[w] < min(cap_w, physical[w]):
+                        de_trop = model.new_int_var(
+                            0, cap_w - sans_depasser[w], f"jourplein_{safe_key}_w{w}"
+                        )
+                        model.add_max_equality(de_trop, [0, sum(terms) - sans_depasser[w]])
+                        objective_terms.append(de_trop * journee.depassement)
                     # Plafond DUR ci-dessus, INCONFORT mou ci-dessous.
                     #
                     # Diagnostic du 26/08/2026 : aucune cohorte ne dépasse 69 %
@@ -1536,15 +1670,55 @@ def assign_weeks(
                         model.add_max_equality(trop, [0, sum(terms) - confort])
                         objective_terms.append(trop * comfort_weight)
 
+            ouvertes = [
+                w for w in range(weeks)
+                if physical[w] - physical_margin >= 1
+                and (is_fc or fi_max_week is None or w <= fi_max_week)
+                and (is_fc or w >= fi_min_week)
+                and (not is_fc or not fc_min_week or w >= fc_min_week.get(parcours_sample, 0))
+            ]
+
+            # Charge lissée (cf. `charge_lissee_weight`). Le lissage par module
+            # vise une semaine par séance sans regarder ce que la cohorte a
+            # déjà cette semaine-là : sur le semestre pair réel, les BUT1
+            # avaient 2 créneaux la semaine du 8 février et 21 en mars. La
+            # cible suit la capacité : une semaine à moitié prise par une SAE
+            # vise moitié moins, une semaine fermée ne vise rien.
+            if charge_lissee_weight > 0:
+                capacite = sum(charge_de_la_semaine[w][0] for w in ouvertes if w in charge_de_la_semaine)
+                a_placer = sum(max(1, s.duration_slots) for s in cohort_sessions)
+                # Le poids vaut pour le PARCOURS : une séance de promo compte
+                # dans chaque cohorte, elle ne doit pas peser huit fois en BUT1
+                # et deux en BUT3 (mesuré : compté par cohorte, le lissage
+                # triplait le chevauchement entre modules à ordonner).
+                poids = max(1, charge_lissee_weight // cohortes_du_parcours[parcours_sample])
+                for w in ouvertes:
+                    if w not in charge_de_la_semaine or not capacite:
+                        continue
+                    # Une semaine en partie prise par une SAE garde sa part
+                    # dans le calcul des cibles mais n'en reçoit pas : une
+                    # autre pénalité demande déjà de la laisser légère.
+                    if blocked_days_count_by_parcours_week.get((parcours_sample, w), 0):
+                        continue
+                    cap_w, charge = charge_de_la_semaine[w]
+                    cible = a_placer * cap_w // capacite
+                    manques = [cible - charge_lissee_tolerance, cible // 2]
+                    for seuil in manques:
+                        if seuil <= 0:
+                            continue
+                        manque = model.new_int_var(0, seuil, f"lisse_{safe_key}_w{w}_{seuil}")
+                        model.add_max_equality(manque, [0, seuil - charge])
+                        termes_lissage.append(manque * poids)
+                    # Et l'autre côté : sans lui le début du semestre restait
+                    # juste sous sa cible et la fin montait au plafond.
+                    haut = cible + charge_lissee_tolerance
+                    if haut < cap_w:
+                        trop = model.new_int_var(0, cap_w - haut, f"lisse_{safe_key}_w{w}_trop")
+                        model.add_max_equality(trop, [0, charge - haut])
+                        termes_lissage.append(trop * poids)
+
             # Rythme d'un module pour cette cohorte (cf. `module_pace_cap`).
             if module_pace_cap > 0:
-                ouvertes = [
-                    w for w in range(weeks)
-                    if physical[w] - physical_margin >= 1
-                    and (is_fc or fi_max_week is None or w <= fi_max_week)
-                    and (is_fc or w >= fi_min_week)
-                    and (not is_fc or not fc_min_week or w >= fc_min_week.get(parcours_sample, 0))
-                ]
                 for par_semaine in par_module.values():
                     total = max(len(inds) for inds in par_semaine.values())  # séances du module
                     au_plus_juste = -(-total // max(1, len(ouvertes))) + 1
@@ -1594,9 +1768,7 @@ def assign_weeks(
                         continue
                     termes = []
                     for s in ensemble:
-                        ind = model.new_bool_var(f"clique_{code}_{s.id}_w{w}")
-                        model.add(week_var[s.id] == w).only_enforce_if(ind)
-                        model.add(week_var[s.id] != w).only_enforce_if(ind.Not())
+                        ind = dans(s.id, w)
                         termes.append(ind * max(1, s.duration_slots))
                     model.add(sum(termes) <= ouverts_parcours[w])
 
@@ -1670,9 +1842,7 @@ def assign_weeks(
             terms = []
             fi_terms = []
             for s in teacher_sessions:
-                ind = model.new_bool_var(f"tcapwk_{teacher_code}_{s.id}_w{w}")
-                model.add(week_var[s.id] == w).only_enforce_if(ind)
-                model.add(week_var[s.id] != w).only_enforce_if(ind.Not())
+                ind = dans(s.id, w)
                 duration = max(1, s.duration_slots)
                 term = ind * duration if duration != 1 else ind
                 terms.append(term)
@@ -1820,9 +1990,7 @@ def assign_weeks(
             if s.is_unplaced_sae:
                 continue
             for w, count in partial_blocked_by_parcours.get(s.parcours, []):
-                ind = model.new_bool_var(f"saeavoid_{s.id}_w{w}")
-                model.add(week_var[s.id] == w).only_enforce_if(ind)
-                model.add(week_var[s.id] != w).only_enforce_if(ind.Not())
+                ind = dans(s.id, w)
                 weight = sae_avoid_weight * count
                 pen = model.new_int_var(0, weight, f"saeavoidpen_{s.id}_w{w}")
                 model.add(pen == weight).only_enforce_if(ind)
@@ -1871,6 +2039,59 @@ def assign_weeks(
             for rank, order in enumerate(sorted(orders)):
                 orders[order] = rank
 
+        amorces: set[str] = set()
+
+        # La semaine visée suit la CAPACITÉ du parcours, pas le calendrier nu :
+        # la séance au tiers de sa progression vise la semaine où un tiers des
+        # créneaux ouverts au parcours est passé. Viser une part égale de
+        # chaque semaine de l'horizon, fermée ou non, envoyait les séances
+        # vers des semaines de SAE ou d'entreprise ; elles se rabattaient
+        # toutes sur les mêmes voisines (BUT1 réel du semestre pair : 2
+        # créneaux la semaine du 8 février, 21 en mars).
+        cumul_par_parcours: dict[str, list[int]] = {}
+
+        # Et chaque module a son propre décalage dans le pas qui sépare deux
+        # de ses séances. Sans lui, tous les modules de sept séances visaient
+        # les mêmes semaines, une sur deux : les semaines alternaient entre
+        # pleines et creuses. Le nombre d'or donne des décalages bien répartis
+        # quel que soit le nombre de modules, et identiques d'un run à l'autre.
+        decalage: dict[tuple[str, str], float] = {
+            cle: (0.5 + rang * 0.6180339887) % 1.0
+            for rang, cle in enumerate(sorted({(s.course_code, s.semestre) for s in sessions}))
+        }
+
+        fenetres = _fenetres_des_modules(sessions)
+
+        def semaine_visee(
+            parcours: str, position: int, total: int, phase: float = 0.5,
+            fenetre: tuple[float, float] = (0.0, 1.0),
+        ) -> int:
+            if not total or not max_week:
+                return 0
+            cumul = cumul_par_parcours.get(parcours)
+            if cumul is None:
+                fc = "FC" in parcours
+                ouverts = _physical_slots_by_week(
+                    parcours, weeks, calendar, week_offset,
+                    set(blocked_by_parcours.get(parcours, set())),
+                    presence_days_by_parcours.get(parcours),
+                    fc,
+                    _evenements_du_parcours(planning_event_blocked, parcours),
+                ) if calendar is not None else [1] * weeks
+                cumul, somme = [], 0
+                for w in range(weeks):
+                    ferme = (
+                        (not fc and (w < fi_min_week or (fi_max_week is not None and w > fi_max_week)))
+                        or (fc and bool(fc_min_week) and w < fc_min_week.get(parcours, 0))
+                    )
+                    somme += 0 if ferme else max(0, ouverts[w])
+                    cumul.append(somme)
+                cumul_par_parcours[parcours] = cumul
+            if not cumul[-1]:
+                return min(int((position + phase) * max_week / total), max_week)
+            part = fenetre[0] + (position + phase) / total * (fenetre[1] - fenetre[0])
+            seuil = part * cumul[-1]
+            return next((w for w, c in enumerate(cumul) if c > seuil), max_week)
         buckets: dict[tuple[str, str, str], list[SessionToPlace]] = defaultdict(list)
         for s in sessions:
             for gid in s.group_ids:
@@ -1886,11 +2107,13 @@ def assign_weeks(
                     position, total = ranks[s.sequence_order], len(ranks)
                 else:
                     position, total = index, n
-                target = (
-                    min(int((position + 0.5) * max_week / total), max_week)
-                    if total and max_week
-                    else 0
+                target = semaine_visee(
+                    s.parcours, position, total, decalage[(s.course_code, s.semestre)],
+                    fenetres.get((s.course_code, s.semestre, s.parcours), (0.0, 1.0)),
                 )
+                if not depart and s.id not in amorces:
+                    amorces.add(s.id)
+                    model.add_hint(week_var[s.id], target)
                 diff = model.new_int_var(-max_week, max_week, f"wspr_d_{s.id}")
                 model.add(diff == week_var[s.id] - target)
                 abs_diff = model.new_int_var(0, max_week, f"wspr_a_{s.id}")
@@ -1966,6 +2189,7 @@ def assign_weeks(
                 model.add(week_var[s.id] == semaine).only_enforce_if(change.Not())
                 objective_terms.append(change * poids_stabilite)
 
+    objective_terms.extend(termes_lissage)
     if objective_terms:
         model.minimize(sum(objective_terms))
 
@@ -1986,7 +2210,77 @@ def assign_weeks(
     return WeekAssignmentResult(
         status=status_name,
         week_by_session={s.id: solver.value(week_var[s.id]) for s in sessions},
+        objectif=int(solver.objective_value) if objective_terms else 0,
+        cout_lissage=int(solver.value(sum(termes_lissage))) if termes_lissage else 0,
+        objectif_par_famille=_objectif_par_famille(solver, objective_terms),
+        debuts_tenus=debuts_tenus,
+        debuts_souples=debuts_souples,
     )
+
+
+def _objectif_par_famille(solver: cp_model.CpSolver, termes: list) -> dict[str, int]:
+    """Ce que chaque famille de pénalités coûte dans la solution retenue. La
+    famille est le préfixe du nom de la variable du terme (`lisse_`, `wspr_`…)."""
+    familles: Counter[str] = Counter()
+    for terme in termes:
+        valeur = int(solver.value(terme))
+        if valeur:
+            nom = re.search(r"[A-Za-zé]+", str(terme))
+            familles[nom.group(0) if nom else "?"] += valeur
+    return dict(familles.most_common())
+
+
+def _fenetres_des_modules(
+    sessions: list[SessionToPlace],
+) -> dict[tuple[str, str, str], tuple[float, float]]:
+    """La part du semestre que vise chaque module `(code, semestre, parcours)`
+    tenu par une relation « avant » ou « après » un autre.
+
+    Un module qui doit être fini avant qu'un autre commence vise le début du
+    semestre, l'autre la fin, chacun en proportion de ses séances et de celles
+    de la plus longue chaîne qui le précède ou le suit. Sans cela les deux
+    visaient tout le semestre : le lissage par module demandait exactement
+    l'entrelacement que la relation d'ordre pénalise.
+    """
+    poids: Counter[tuple[str, str, str]] = Counter()
+    for s in sessions:
+        poids[(s.course_code, s.semestre, s.parcours)] += 1
+    suivants: dict[tuple, set[tuple]] = defaultdict(set)
+    precedents: dict[tuple, set[tuple]] = defaultdict(set)
+    for s in sessions:
+        for raw in s.metadata.get("ordonnancement") or []:
+            position = str(raw.get("position", ""))
+            cible = (str(raw.get("target_course_code", "")), str(raw.get("semestre", s.semestre)), s.parcours)
+            source = (s.course_code, cible[1], s.parcours)
+            if position not in ("before", "after") or cible not in poids or source not in poids or cible == source:
+                continue
+            premier, second = (source, cible) if position == "before" else (cible, source)
+            suivants[premier].add(second)
+            precedents[second].add(premier)
+
+    def chaine(module: tuple, voisins: dict[tuple, set[tuple]], vus: dict[tuple, int], pile: set[tuple]) -> int:
+        """Séances de la plus longue chaîne de ce côté du module."""
+        if module in vus:
+            return vus[module]
+        if module in pile:  # relations en boucle : on ne tourne pas en rond
+            return 0
+        pile.add(module)
+        longueur = max(
+            (poids[v] + chaine(v, voisins, vus, pile) for v in voisins.get(module, ())), default=0
+        )
+        pile.discard(module)
+        vus[module] = longueur
+        return longueur
+
+    avant: dict[tuple, int] = {}
+    apres: dict[tuple, int] = {}
+    fenetres: dict[tuple[str, str, str], tuple[float, float]] = {}
+    for module in set(suivants) | set(precedents):
+        a = chaine(module, precedents, avant, set())
+        b = chaine(module, suivants, apres, set())
+        total = a + poids[module] + b
+        fenetres[module] = (a / total, (a + poids[module]) / total)
+    return fenetres
 
 
 @dataclass(frozen=True)
@@ -2183,6 +2477,9 @@ def solve_week_detail(
     # Arrêt anticipé (cf. `ArretSansProgres`) : None = chercher jusqu'à la
     # limite de temps, comme avant le 01/12/2026.
     arret_sans_progres: ArretSansProgres | None = None,
+    # Préférences de la journée des étudiants ; None = celles du groupe de
+    # semestres (réglage de l'écran, sinon celles d'origine).
+    journee_etudiant: "Preferences | None" = None,
 ) -> tuple[str, dict[str, int]]:
     """
     Étage 3 : placement jour/créneau à pleine fidélité, pour les séances d'UNE
@@ -2324,12 +2621,21 @@ def solve_week_detail(
             model, week_sessions, session_starts, sae_supervisor_dates,
             sliced_calendar, 0, num_weeks, sae_supervisor_weight,
         )
-    if len(week_sessions) <= 150:
-        group_sessions: dict[str, list[str]] = defaultdict(list)
-        for s in week_sessions:
-            for gid in s.group_ids:
-                group_sessions[gid].append(s.id)
-        objective_terms += add_intra_day_gap_penalties(model, session_starts, group_sessions, num_weeks, 100)
+    # La journée des étudiants, par cohorte et sur toutes les semaines (cf.
+    # `solver/journee_etudiant.py`) : trous, jours de présence, séance seule,
+    # lundi 8 h, vendredi après-midi, journées trop longues. Remplace la
+    # pénalité de trous par groupe, coupée au-delà de 150 séances.
+    from cal_iut.solver.journee_etudiant import (
+        add_journee_etudiant_penalties,
+        preferences_du_semestre,
+    )
+
+    objective_terms += add_journee_etudiant_penalties(
+        model, week_sessions, session_starts, groups, num_weeks,
+        journee_etudiant
+        or preferences_du_semestre(next((s.semestre for s in week_sessions), None)),
+        planning_event_blocked_local,
+    )
 
     # Enseignants dont on veut une journée compacte (réglage « compacter la
     # journée », ex. Olivier Lasnier) : pénalité de trous par enseignant, sans
@@ -3446,6 +3752,14 @@ def solve_decomposed(
     from cal_iut.solver.premiere_semaine import premiere_semaine_fi
 
     fi_min_week = premiere_semaine_fi(semestre)
+    # Le semestre des alternants commence quand celui de l'autre groupe est
+    # fini pour eux (cf. `solver/debut_alternants.py`).
+    from cal_iut.solver.debut_alternants import semaines_de_debut
+
+    debut_alternants = (
+        semaines_de_debut(semestre, list(calendar.teaching_mondays), week_offset)
+        if calendar is not None else {}
+    )
 
     # Dérogation ciblée au plafond hebdomadaire (14/08/2026, cf.
     # `WeeklyCapException`, `assign_weeks::cap_exceptions`, docs/DATA.md §62).
@@ -3491,7 +3805,11 @@ def solve_decomposed(
 
     depart = time.monotonic()
     marges = [stage2_cap_margin] if stage2_cap_margin <= 0 else [stage2_cap_margin, 0]
-    for marge in marges:
+    # D'abord le début des alternants en dur ; si la répartition est alors
+    # impossible (les enseignants ne sont pas comptés dans le test de place),
+    # une seconde fois en préférence.
+    essais = [(marge, dur) for dur in ((True, False) if debut_alternants else (True,)) for marge in marges]
+    for marge, debut_dur in essais:
         stage2_fi_cap = max(1, fi_cap_slots - marge)
         stage2_fc_cap = max(1, fc_cap_slots - marge)
         week_result = assign_weeks(
@@ -3517,15 +3835,35 @@ def solve_decomposed(
             cap_exceptions=cap_exceptions,
             physical_margin=physical_margin,
             spread_weight=spread_weight,
+            debut_alternants=debut_alternants, debut_alternants_dur=debut_dur,
         )
         if week_result.status in ("OPTIMAL", "FEASIBLE"):
             break
-        if marge:
-            _journal(
-                depart,
-                f"répartition par semaine avec {marge} créneau(x) de marge : {week_result.status}, reprise sans marge",
-            )
-    _journal(depart, f"répartition par semaine : {week_result.status}, {len(unlocked)} séances")
+        _journal(
+            depart,
+            f"répartition par semaine avec {marge} créneau(x) de marge"
+            + (", début des alternants imposé" if debut_alternants and debut_dur else "")
+            + f" : {week_result.status}",
+        )
+    if debut_alternants:
+        _journal(
+            depart,
+            "début des alternants : "
+            + ", ".join(
+                [f"{p} semaine {w}" for p, w in sorted(week_result.debuts_tenus.items())]
+                + [f"{p} semaine {w} (préférence)" for p, w in sorted(week_result.debuts_souples.items())]
+            ),
+        )
+        # La suite (coupes, déplacements de secours) respecte les débuts tenus.
+        fc_min_week = {
+            **fc_min_week,
+            **{p: max(w, fc_min_week.get(p, 0)) for p, w in week_result.debuts_tenus.items()},
+        }
+    _journal(
+        depart,
+        f"répartition par semaine : {week_result.status}, {len(unlocked)} séances, "
+        f"objectif {week_result.objectif} dont lissage de la charge {week_result.cout_lissage}",
+    )
     if week_result.status not in ("OPTIMAL", "FEASIBLE"):
         return SolverResult(status=f"WEEK_ASSIGNMENT_{week_result.status}")
 
@@ -3774,6 +4112,7 @@ def solve_decomposed(
             spread_weight=spread_weight, forbidden_combinations=coupes,
             planning_event_blocked=planning_event_blocked,
             depart=dict(week_by_session), poids_stabilite=POIDS_STABILITE_REPRISE,
+            debut_alternants=week_result.debuts_souples, debut_alternants_dur=False,
         )
         if relance.status not in ("OPTIMAL", "FEASIBLE"):
             break  # les coupes rendent l'étage 2 infaisable : on garde l'existant

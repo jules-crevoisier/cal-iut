@@ -605,7 +605,7 @@ def cmd_solve(args: argparse.Namespace) -> int:
 
     quality = None
     if result.status in ("OPTIMAL", "FEASIBLE"):
-        quality = compute_quality(placements, sessions_by_id)
+        quality = compute_quality(placements, sessions_by_id, groups)
 
     payload = {
         "status": result.status,
