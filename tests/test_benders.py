@@ -48,7 +48,13 @@ def _resoudre(seances, coupes=None, semaines=3):
 
 def test_sans_coupe_l_etage_2_peut_tout_grouper_dans_une_semaine():
     """Point de départ : rien n'empêche la répartition que la coupe visera."""
-    res = _resoudre(_seances(3, "but1-td-ab"))
+    # Départ groupé en semaine 1 et lissage coupé : depuis le 02/12/2026 la
+    # semaine visée étale d'elle-même les séances sur les semaines ouvertes.
+    seances = _seances(3, "but1-td-ab")
+    res = assign_weeks(
+        seances, GROUPES, 3, calendar=CAL, week_offset=0, time_limit_seconds=10,
+        num_workers=4, spread_weight=0, depart={s.id: 1 for s in seances}, poids_stabilite=10,
+    )
     assert res.status in ("OPTIMAL", "FEASIBLE")
     assert len(set(res.week_by_session.values())) == 1
 

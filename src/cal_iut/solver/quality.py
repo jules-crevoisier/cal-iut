@@ -20,7 +20,13 @@ class QualityReport:
 def compute_quality(
     placements: list[PlacedSession],
     sessions_by_id: dict[str, object],
+    groups: list | None = None,
 ) -> QualityReport:
+    """`groups` fournis : `total_gaps` compte les trous que vivent les
+    ÉTUDIANTS, par cohorte (promo + TD + TP), comme le calcul les pénalise
+    (cf. `solver/journee_etudiant.py`). Sans eux, il reste la somme des trous
+    de chaque groupe pris seul, qui compte comme un trou de la promo le TD
+    placé entre deux CM. `gaps_by_group` reste par groupe dans les deux cas."""
     from cal_iut.models.timetable import DAYS_PER_WEEK, SLOTS_PER_DAY
 
     slots_per_week = DAYS_PER_WEEK * SLOTS_PER_DAY
@@ -65,6 +71,17 @@ def compute_quality(
             group_gaps += span - len(occupes)
         gaps_by_group[gid] = group_gaps
         total_gaps += group_gaps
+
+    if groups:
+        from cal_iut.solver.resources import build_student_cohorts
+
+        total_gaps = 0
+        for ids in build_student_cohorts(groups).values():
+            journees: dict[tuple[int, int], set[int]] = defaultdict(set)
+            for gid in ids:
+                for jour, slots in by_group_week_day.get(gid, {}).items():
+                    journees[jour] |= slots
+            total_gaps += sum(max(s) - min(s) + 1 - len(s) for s in journees.values())
 
     # Journée isolée = une JOURNÉE PRÉCISE où un groupe n'a qu'un seul cours,
     # et doit donc se déplacer pour 1h30. Comptait auparavant les (groupe, jour
