@@ -708,7 +708,13 @@ def _rule_checks(
     if scheduled_sae:
         details = []
         all_ok = True
+        # Seulement les semestres de CE planning : une SAE de l'autre semestre
+        # n'a aucune séance ici, et son « 0/0 » mettait le contrôle en échec
+        # (WSA501D en relisant le semestre pair, 02/12/2026).
+        semestres_charges = {s.semestre for s in sessions_by_id.values()}
         for code, semestre in sorted(scheduled_sae):
+            if semestre not in semestres_charges:
+                continue
             due = [
                 s for s in sessions_by_id.values()
                 if s.course_code.upper() == code and s.semestre == semestre
@@ -717,14 +723,15 @@ def _rule_checks(
             if len(done) != len(due) or not due:
                 all_ok = False
             details.append(f"{code} ({semestre}) : {len(done)}/{len(due)} séances placées")
-        checks.append(
-            {
-                "id": "sae_solver_scheduled",
-                "label": "SAE planifiées par le solveur (solver_scheduled_sae)",
-                "status": "pass" if all_ok else "fail",
-                "detail": " ; ".join(details),
-            }
-        )
+        if details:
+            checks.append(
+                {
+                    "id": "sae_solver_scheduled",
+                    "label": "SAE planifiées par le solveur (solver_scheduled_sae)",
+                    "status": "pass" if all_ok else "fail",
+                    "detail": " ; ".join(details),
+                }
+            )
 
     # -- Ordonnancement inter-matières (moyenne par groupe) --
     # `solve_tiered` (mode par défaut, cf. docs/DATA.md §12.3) minimise

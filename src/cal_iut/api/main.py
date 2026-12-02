@@ -1436,7 +1436,16 @@ def _build_app_context(state: object) -> _AppContext:
         # Distingue, dans les violations enseignant affichées, un compromis
         # MOU accepté (référent SAE ce jour-là) d'une vraie indisponibilité
         # déclarée non respectée — cf. `_teacher_payload`, docs/DATA.md §59.
-        sae_supervisor_dates = sae_supervisor_dates_by_teacher(planning)
+        # Sur TOUS les semestres, comme les disponibilités elles-mêmes
+        # (`charger_disponibilites`) : un enseignant pris par une SAE de
+        # l'autre semestre (alternants de l'impair jusqu'en mars) apparaissait
+        # sinon comme « sur une date déclarée » en relisant le semestre pair.
+        from cal_iut.ingestion.pipeline import SEMESTRE_GROUPS
+
+        tous = sorted({s for groupe in SEMESTRE_GROUPS.values() for s in groupe})
+        sae_supervisor_dates = sae_supervisor_dates_by_teacher(
+            load_mmi_planning_for_semestres(state.config_dir.parents[1], tous)
+        )
 
     repo = get_repo()
     exceptions = [_exception_to_response(r).model_dump() for r in repo.list_exceptions(active_only=True)]

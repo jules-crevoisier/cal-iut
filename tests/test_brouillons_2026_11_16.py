@@ -118,6 +118,21 @@ def test_relire_un_brouillon_ne_change_rien_au_planning_en_service(admin, planni
     assert admin.get("/app-state").json() == service_avant
 
 
+def test_le_controle_des_sae_ne_juge_que_les_semestres_du_planning_relu(admin, planning):
+    """02/12/2026 : en relisant le semestre pair, une SAE du semestre impair
+    (« WSA501D (S5) : 0/0 ») mettait le contrôle en échec."""
+    import re
+
+    _, brouillon = planning
+
+    def semestres_juges(etat: dict) -> set[str]:
+        controle = next((c for c in etat["ruleChecks"] if c["id"] == "sae_solver_scheduled"), None)
+        return set(re.findall(r"\((S\d)\)", controle["detail"])) if controle else set()
+
+    assert semestres_juges(admin.get(f"/brouillons/{brouillon}/app-state").json()) <= {"S2", "S4", "S6"}
+    assert semestres_juges(admin.get("/app-state").json()) <= {"S1", "S3", "S5"}
+
+
 def test_les_placements_du_brouillon_se_filtrent_comme_ceux_du_planning(admin, planning):
     _, brouillon = planning
 
