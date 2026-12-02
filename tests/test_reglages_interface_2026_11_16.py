@@ -1544,3 +1544,28 @@ def test_les_preferences_d_un_semestre_en_service_ne_se_modifient_pas(admin, gen
     corps = {"premiere_semaine_fi": 2, "journee_a_une_seance": 10}
     assert admin.put("/generations/preferences/odd", json=corps).status_code == 409
     assert admin.delete("/generations/preferences/odd").status_code == 409
+
+
+def test_une_sae_absente_du_fichier_de_l_etablissement_est_listee(admin, generations_isolees, monkeypatch):
+    """WSA610D (MMI Prévi du 02/12/2026) : arrivée dans la maquette après le
+    fichier des dates, elle doit pouvoir être datée ou confiée au calcul."""
+    from cal_iut.api import generations_routes
+
+    d_origine = generations_routes._modules_du_groupe
+
+    def avec_une_sae_nouvelle(groupe: str) -> dict:
+        modules = dict(d_origine(groupe))
+        if groupe == "even":
+            modules["WSA610D"] = {
+                "code": "WSA610D", "nom": "Portfolio", "semestre": "S6", "parcours": "BUT3-DEV-FC",
+                "types": {"TD": 5}, "enseignants": [],
+            }
+        return modules
+
+    monkeypatch.setattr(generations_routes, "_modules_du_groupe", avec_une_sae_nouvelle)
+    sae = {s["code"]: s for s in admin.get("/generations/sae/even").json()["sae"]}
+    assert (sae["WSA610D"]["parcours"], sae["WSA610D"]["seances"]) == ("BUT3-DEV-FC", 5)
+    assert sae["WSA610D"]["placee_par_le_calcul"] is False
+    # Un module ordinaire n'y entre pas.
+    assert not any(code.startswith("WR") for code in sae)
+    assert "WSA610D" not in {s["code"] for s in admin.get("/generations/sae/odd").json()["sae"]}
