@@ -1282,6 +1282,7 @@ En mode décomposé, plusieurs poids mous sont fixés dans `solver/decomposed.py
 | Pas de cours pendant les vacances et jours fériés (dont 1er et 8 mai 2027) | Dur | Refusé | `02_calendrier_iut.json` (`enforce_calendar`) |
 | Pas de cours des FI avant leur première semaine de cours (index 1 à l'impair, 0 au pair, réglable) | Dur | Non vérifié | Code (`enforce_s1_integration_week_lock`) |
 | Pas de journée où un enseignant ne vient que pour un créneau d'1 h 30 (tous les enseignants, poids 60 réglable par groupe de semestres, `solver/journee_enseignant.py`) | Mou | Non vérifié | Code (`add_journee_a_une_seance_penalties`) |
+| Répartition par semaine : deux créneaux de marge sous le plafond des étudiants, abandonnés si aucune répartition n'existe ainsi (`stage2_cap_margin`) | Interne | Non vérifié | Code (`solve_decomposed`) |
 | FC : aucun cours avant la rentrée exacte du parcours | Dur | Refusé | `10_dates_fixes.json` (événement « Rentrée ») |
 | FC : cours seulement les semaines de présence à l'IUT | Dur | Refusé | `03_calendrier_alternance_officiel.json` |
 | FI : jeudi 14h-18h30 réservé aux PAC | Dur | Refusé | Code (`enforce_thursday_pac_lock`) |

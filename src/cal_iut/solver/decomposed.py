@@ -65,6 +65,7 @@ from cal_iut.models.entities import Group, SessionType, TeacherAvailability, Tea
 from cal_iut.models.session import SessionToPlace
 from cal_iut.models.timetable import DAYS_PER_WEEK, SLOTS_PER_DAY
 from cal_iut.solver.constraints import (
+    _valid_duration_starts,
     _week_parity,
     add_blocked_calendar_constraints,
     add_cohort_sequence_constraints,
@@ -81,6 +82,7 @@ from cal_iut.solver.constraints import (
     add_tp_au_meme_niveau_constraints,
     cohort_sequence_pairs,
     duo_episode_pairs,
+    duo_episode_pairs_by_room,
     paires_d_ordre_d_une_vue,
     paires_td_avant_tp_par_cohorte,
     sae_blocked_days_by_group,
@@ -555,6 +557,35 @@ class _CapaciteEnseignants:
             libres = self.ouverts("", w)
         libres = libres - self.fermeture(session, w)
         return frozenset(d * SLOTS_PER_DAY + k for d, k in libres)
+
+    def debuts(self, ensemble: list[SessionToPlace], w: int) -> frozenset[int]:
+        """Positions où des séances tenues AU MÊME INSTANT (un duo) peuvent
+        commencer cette semaine : toutes leurs positions communes, sur toute
+        leur durée, sans déborder sur la pause de midi ni sur le lendemain."""
+        communes: frozenset[int] | None = None
+        for s in ensemble:
+            positions = self.positions(s, w)
+            communes = positions if communes is None else communes & positions
+        if not communes:
+            return frozenset()
+        duree = max(max(1, s.duration_slots) for s in ensemble)
+        valides = _valid_duration_starts(duree)
+        return frozenset(
+            p for p in communes
+            if p % SLOTS_PER_DAY in valides and all(p + i in communes for i in range(duree))
+        )
+
+    @staticmethod
+    def blocs(debuts: frozenset[int] | set[int], duree: int) -> int:
+        """Combien de blocs de `duree` créneaux tiennent sans se chevaucher en
+        ne commençant qu'à ces positions (le plus tôt d'abord : optimal pour
+        des blocs de même longueur)."""
+        nombre, fin = 0, -1
+        for p in sorted(debuts):
+            if p > fin:
+                nombre += 1
+                fin = p + duree - 1
+        return nombre
 
     def ordre_possible(self, avant: SessionToPlace, apres: SessionToPlace, w: int) -> bool:
         """`avant` peut-elle précéder `apres` si les deux tombent la semaine `w` ?
@@ -1232,6 +1263,52 @@ def assign_weeks(
     if duos:
         for sid1, sid2 in duo_episode_pairs(sessions, duos):
             model.add(week_var[sid1] == week_var[sid2])
+
+        # -- Duos en salles dédiées : ce que la semaine peut contenir --
+        # Les épisodes d'une même paire de salles (le studio) se suivent sans
+        # se chevaucher, chacun au moment où ses deux enseignants et ses deux
+        # groupes sont libres. Un bloc de 3 h ne tient qu'une fois par
+        # demi-journée : deux enseignants présents du lundi au mercredi n'en
+        # font que six dans la semaine. Sans ce plafond la répartition en
+        # mettait sept, l'horaire de la semaine était impossible, et les
+        # coupes n'y changeaient rien (run réel du 02/12/2026, WR210 : la
+        # semaine du 22 mars prouvée impossible à chaque relance).
+        par_id = {s.id: s for s in sessions}
+        for salles, paires in duo_episode_pairs_by_room(sessions, duos).items():
+            if len(salles) != 2:
+                continue
+            episodes = [
+                (sid1, [par_id[sid1], par_id[sid2]])
+                for sid1, sid2 in paires
+                if sid1 in week_var and sid2 in week_var
+            ]
+            for w in range(weeks):
+                classes: dict[tuple[frozenset[int], int], list[str]] = defaultdict(list)
+                for sid, ensemble in episodes:
+                    duree = max(max(1, s.duration_slots) for s in ensemble)
+                    classes[(capacite_enseignants.debuts(ensemble, w), duree)].append(sid)
+
+                def _dans_la_semaine(ids: list[str], w: int = w) -> list[cp_model.IntVar]:
+                    indicateurs = []
+                    for sid in ids:
+                        ind = model.new_bool_var(f"duowk_{sid}_w{w}")
+                        model.add(week_var[sid] == w).only_enforce_if(ind)
+                        model.add(week_var[sid] != w).only_enforce_if(ind.Not())
+                        indicateurs.append(ind)
+                    return indicateurs
+
+                for (debuts, duree), ids in classes.items():
+                    plafond = capacite_enseignants.blocs(debuts, duree)
+                    if plafond < len(ids):
+                        model.add(sum(_dans_la_semaine(ids)) <= plafond)
+                if len(classes) > 1:
+                    tous = [sid for ids in classes.values() for sid in ids]
+                    plafond = capacite_enseignants.blocs(
+                        set().union(*(debuts for debuts, _ in classes)),
+                        min(duree for _, duree in classes),
+                    )
+                    if plafond < len(tous):
+                        model.add(sum(_dans_la_semaine(tous)) <= plafond)
 
     # -- Ordonnancement inter-matières (molle : moyenne par groupe brut ET
     #    chevauchement strict par cohorte réelle, cf. plus bas) --
@@ -3221,14 +3298,15 @@ def solve_decomposed(
     # décision d'une ligne, à prendre en connaissance de son coût.
     fi_cap_slots: int = FI_WEEKLY_CAP_SLOTS,
     fc_cap_slots: int = FC_WEEKLY_CAP_SLOTS,
-    # Remis à 0 (désactivé) après test empirique le 04/08/2026 : une marge de
-    # 2 sur BUT1-S1 réel n'a pas clairement amélioré la convergence (a
-    # simplement déplacé la semaine qui coince, résultats bruyants sur
-    # plusieurs runs) et pourrait même durcir l'étage 2 lui-même (moins de
-    # capacité par semaine à volume total inchangé = étalement plus contraint)
-    # — hypothèse non isolée proprement (changée le même jour que 2 autres
-    # choses). Gardé configurable (pas supprimé) pour retester isolément.
-    stage2_cap_margin: int = 0,
+    # Marge laissée à l'horaire de chaque semaine sous le plafond des
+    # étudiants (cf. docstring). Coupée le 04/08/2026 faute de mesure propre,
+    # remise le 02/12/2026 sur mesures réelles du semestre pair : une semaine
+    # où les douze cohortes sont pile au plafond (5 avril 2027, 197 séances)
+    # reste sans horaire après 270 s, la même graine passe du premier coup
+    # avec deux créneaux de marge. Si la répartition par semaine n'existe pas
+    # avec la marge, elle est refaite sans (cf. plus bas) : la marge n'ôte
+    # jamais une solution.
+    stage2_cap_margin: int = 2,
     # cf. `assign_weeks` : horizon étendu réservé aux alternants uniquement.
     fi_max_week: int | None = None,
     # cf. `assign_weeks::physical_margin`.
@@ -3411,33 +3489,42 @@ def solve_decomposed(
         else:
             soft_supervisor_dates = supervisor_dates
 
-    stage2_fi_cap = max(1, fi_cap_slots - stage2_cap_margin)
-    stage2_fc_cap = max(1, fc_cap_slots - stage2_cap_margin)
     depart = time.monotonic()
-    week_result = assign_weeks(
-        unlocked,
-        groups,
-        weeks,
-        duos=duos,
-        blocked_by_parcours=blocked_by_parcours,
-        blocked_by_group=blocked_by_group,
-        planning_event_blocked=planning_event_blocked,
-        student_presences=student_presences,
-        teacher_availability=teacher_availability,
-        calendar=calendar,
-        week_offset=week_offset,
-        teacher_weekly_cap_slots=teacher_weekly_cap_slots,
-        fi_cap_slots=stage2_fi_cap,
-        fc_cap_slots=stage2_fc_cap,
-        time_limit_seconds=week_assignment_time_limit,
-        num_workers=num_workers,
-        random_seed=random_seed,
-        fi_max_week=fi_max_week, fi_min_week=fi_min_week,
-        fc_min_week=fc_min_week,
-        cap_exceptions=cap_exceptions,
-        physical_margin=physical_margin,
-        spread_weight=spread_weight,
-    )
+    marges = [stage2_cap_margin] if stage2_cap_margin <= 0 else [stage2_cap_margin, 0]
+    for marge in marges:
+        stage2_fi_cap = max(1, fi_cap_slots - marge)
+        stage2_fc_cap = max(1, fc_cap_slots - marge)
+        week_result = assign_weeks(
+            unlocked,
+            groups,
+            weeks,
+            duos=duos,
+            blocked_by_parcours=blocked_by_parcours,
+            blocked_by_group=blocked_by_group,
+            planning_event_blocked=planning_event_blocked,
+            student_presences=student_presences,
+            teacher_availability=teacher_availability,
+            calendar=calendar,
+            week_offset=week_offset,
+            teacher_weekly_cap_slots=teacher_weekly_cap_slots,
+            fi_cap_slots=stage2_fi_cap,
+            fc_cap_slots=stage2_fc_cap,
+            time_limit_seconds=week_assignment_time_limit,
+            num_workers=num_workers,
+            random_seed=random_seed,
+            fi_max_week=fi_max_week, fi_min_week=fi_min_week,
+            fc_min_week=fc_min_week,
+            cap_exceptions=cap_exceptions,
+            physical_margin=physical_margin,
+            spread_weight=spread_weight,
+        )
+        if week_result.status in ("OPTIMAL", "FEASIBLE"):
+            break
+        if marge:
+            _journal(
+                depart,
+                f"répartition par semaine avec {marge} créneau(x) de marge : {week_result.status}, reprise sans marge",
+            )
     _journal(depart, f"répartition par semaine : {week_result.status}, {len(unlocked)} séances")
     if week_result.status not in ("OPTIMAL", "FEASIBLE"):
         return SolverResult(status=f"WEEK_ASSIGNMENT_{week_result.status}")
@@ -3582,8 +3669,14 @@ def solve_decomposed(
             elif w not in failed_weeks:
                 failed_weeks.append(w)
 
+        def _par_parcours(w: int) -> str:
+            comptes: dict[str, int] = defaultdict(int)
+            for s in sessions_by_week.get(w, ()):
+                comptes[s.parcours] += 1
+            return ", ".join(f"{parcours} {n}" for parcours, n in sorted(comptes.items()))
+
         sans_solution = [
-            f"{w} ({statut}, {len(sessions_by_week.get(w, ()))} séances)"
+            f"{w} ({statut}, {len(sessions_by_week.get(w, ()))} séances : {_par_parcours(w)})"
             for w, statut, _ in results
             if statut not in ("OPTIMAL", "FEASIBLE", "NO_SESSIONS")
         ]
@@ -3658,6 +3751,14 @@ def solve_decomposed(
             break  # aucune semaine prouvée : les coupes n'ont rien à apprendre
         coupes.extend(nouvelles)
         _journal(depart, f"tour {tour + 1} : {len(nouvelles)} coupe(s), nouvelle répartition par semaine")
+        for semaine_coupee, noyau in nouvelles:
+            # Les séances qui ne tiennent pas ensemble dans la semaine : sans
+            # elles, on sait qu'une semaine est impossible, jamais pourquoi.
+            _journal(
+                depart,
+                f"  semaine {semaine_coupee}, {len(noyau)} séance(s) incompatibles : "
+                + ", ".join(sorted(noyau)[:40]) + (" …" if len(noyau) > 40 else ""),
+            )
 
         relance = assign_weeks(
             unlocked, groups, weeks,
@@ -3818,8 +3919,10 @@ def solve_decomposed(
                 cohorts=cohorts,
                 group_by_id=group_by_id,
                 teacher_weekly_cap_slots=teacher_weekly_cap_slots,
-                fi_cap_slots=stage2_fi_cap,
-                fc_cap_slots=stage2_fc_cap,
+                # Le vrai plafond : la marge de la répartition par semaine est
+                # justement ce dont un déplacement de secours peut se servir.
+                fi_cap_slots=fi_cap_slots,
+                fc_cap_slots=fc_cap_slots,
                 blocked_by_parcours=blocked_by_parcours,
                 allowed_weeks_by_parcours=allowed_weeks_by_parcours,
                 physical_by_parcours=physical_by_parcours,
@@ -3909,8 +4012,8 @@ def solve_decomposed(
             cohorts=cohorts,
             group_by_id=group_by_id,
             teacher_weekly_cap_slots=teacher_weekly_cap_slots,
-            fi_cap_slots=stage2_fi_cap,
-            fc_cap_slots=stage2_fc_cap,
+            fi_cap_slots=fi_cap_slots,
+            fc_cap_slots=fc_cap_slots,
             blocked_by_parcours=blocked_by_parcours,
             allowed_weeks_by_parcours=allowed_weeks_by_parcours,
             physical_by_parcours=physical_by_parcours,
