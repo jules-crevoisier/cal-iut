@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ErreurApi,
   MESSAGE_RELECTURE,
+  fetchAnomaliesSae,
   fetchAppState,
   fetchDoublons,
   fetchTimetable,
@@ -49,6 +50,15 @@ describe("relecture d'un brouillon", () => {
       "/brouillons/16/timetable?group_id=but1-td-ab",
       "/brouillons/16/controles/doublons?semaine=3",
     ]);
+  });
+
+  it("ne montre pas les cours de SAE du planning en service pendant la relecture", async () => {
+    const appels = stubFetch();
+    setBrouillonEnRelecture(16);
+
+    await expect(fetchAnomaliesSae()).resolves.toEqual([]);
+
+    expect(appels).toEqual([]);
   });
 
   it("revient au planning en service une fois la relecture quittée", async () => {
