@@ -133,6 +133,46 @@ def test_le_controle_des_sae_ne_juge_que_les_semestres_du_planning_relu(admin, p
     assert semestres_juges(admin.get("/app-state").json()) <= {"S1", "S3", "S5"}
 
 
+def test_les_cours_de_l_autre_semestre_se_voient_dans_le_brouillon(admin, planning, monkeypatch):
+    """02/12/2026 : en février les alternants suivent encore le semestre
+    impair. L'aperçu du pair ne montrait pas ces cours : deux séances posées
+    à 8 h et à 17 h autour d'eux se lisaient comme une journée trouée."""
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+
+    from cal_iut.calendar import academic
+    from cal_iut.generation import autre_semestre
+
+    _, brouillon = planning
+    sans = admin.get(f"/brouillons/{brouillon}/app-state").json()
+    lundi = date.fromisoformat(sans["weekDates"][0])
+    impair = SimpleNamespace(
+        calendar=SimpleNamespace(week_day_to_date=lambda semaine, jour: lundi + timedelta(days=7 * semaine + jour)),
+        rooms=[SimpleNamespace(id="h101", label="H.101")],
+        sessions_by_id={"s5": SimpleNamespace(parcours="BUT3-DEV-FC", duration_slots=2)},
+        timetable=[
+            SimpleNamespace(session_id="s5", week=0, day=1, slot=1, course_code="WRA505D", room_id="h101"),
+            # Hors des semaines du brouillon : ne s'affiche pas.
+            SimpleNamespace(session_id="s5", week=-3, day=1, slot=1, course_code="WRA505D", room_id="h101"),
+        ],
+    )
+    monkeypatch.setattr(academic, "semester_week_offset", lambda *a, **k: 0)
+    monkeypatch.setattr(autre_semestre, "_etat_en_service", lambda groupe: impair if groupe == "odd" else None)
+    brouillons.oublier()
+
+    relu = admin.get(f"/brouillons/{brouillon}/app-state").json()
+
+    assert not [e for e in sans["eventSlotRows"] if "WRA505D" in e["label"]]
+    ajoutes = [e for e in relu["eventSlotRows"] if "WRA505D" in e["label"]]
+    assert ajoutes == [
+        {"w": 0, "d": 1, "s": creneau, "label": "WRA505D (semestre impair)", "parcours": ["BUT3-DEV-FC"], "room": "H.101"}
+        for creneau in (1, 2)
+    ]
+    # Ce sont des repères : ni séances du brouillon, ni séances à placer.
+    assert relu["rows"] == sans["rows"]
+    brouillons.oublier()
+
+
 def test_les_placements_du_brouillon_se_filtrent_comme_ceux_du_planning(admin, planning):
     _, brouillon = planning
 

@@ -131,6 +131,56 @@ def _construire_etat(run: PlanningRun) -> AppState:
     )
 
 
+def _cours_de_l_autre_semestre(run: PlanningRun, resultat: dict[str, object]) -> list[dict[str, object]]:
+    """Les cours de l'AUTRE groupe de semestres encore en service pendant les
+    semaines du brouillon, sous la forme de repères de créneau (`eventSlotRows`).
+
+    Retour du 02/12/2026 : en février-mars les alternants suivent encore le
+    semestre impair. Sans ces repères, leurs séances du pair posées autour
+    (8 h et 17 h) se lisaient comme une journée trouée.
+    """
+    from datetime import date, timedelta
+
+    from cal_iut.calendar.academic import semester_week_offset
+    from cal_iut.generation import autre_semestre
+
+    groupe = groupe_du_run(run)
+    if groupe not in autre_semestre.ANCRES:
+        return []
+    source = autre_semestre.autre(groupe)
+    try:
+        etat_source = autre_semestre._etat_en_service(source)
+    except Exception:  # noqa: BLE001 — un repère d'affichage ne doit jamais empêcher la relecture
+        return []
+    if etat_source is None:
+        return []
+    semaines = {iso: i for i, iso in enumerate(resultat.get("weekDates") or []) if iso}
+    if not semaines:
+        return []
+    decalage = semester_week_offset(etat_source.calendar, autre_semestre.ANCRES[source])
+    salles = {salle.id: salle.label for salle in etat_source.rooms}
+    libelle = autre_semestre.LIBELLES[source]
+    reperes: list[dict[str, object]] = []
+    for p in etat_source.timetable:
+        jour = etat_source.calendar.week_day_to_date(decalage + p.week, p.day)
+        if not isinstance(jour, date):
+            continue
+        semaine = semaines.get((jour - timedelta(days=jour.weekday())).isoformat())
+        seance = etat_source.sessions_by_id.get(p.session_id)
+        parcours = getattr(seance, "parcours", None)
+        if semaine is None or not parcours:
+            continue
+        duree = max(1, int(getattr(seance, "duration_slots", 1) or 1))
+        for creneau in range(p.slot, p.slot + duree):
+            reperes.append({
+                "w": semaine, "d": jour.weekday(), "s": creneau,
+                "label": f"{p.course_code} ({libelle})",
+                "parcours": [parcours],
+                "room": salles.get(p.room_id, p.room_id) if p.room_id else None,
+            })
+    return reperes
+
+
 def _charger(run_id: int) -> tuple[AppState, dict[str, object]]:
     global _memo
     from cal_iut.api import main as api
@@ -146,6 +196,10 @@ def _charger(run_id: int) -> tuple[AppState, dict[str, object]]:
         a_part = _construire_etat(run)
         resultat = api._calculer_payload_app_state(a_part)
         resultat["brouillon"] = _resume(run, len(a_part.timetable))
+        resultat["eventSlotRows"] = [
+            *(resultat.get("eventSlotRows") or []),
+            *_cours_de_l_autre_semestre(run, resultat),
+        ]
         _memo = (cle, a_part, resultat)
         return a_part, resultat
 
