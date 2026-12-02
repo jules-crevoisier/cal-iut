@@ -3093,3 +3093,55 @@ export async function retablirPreferencesCalcul(groupe: string): Promise<Prefere
     method: "DELETE",
   });
 }
+
+// ── Journées des étudiants : condensation, début des alternants ──
+
+export interface JourneeEtudiants {
+  trou: number;
+  jour_de_presence: number;
+  seance_seule: number;
+  lundi_8h: number;
+  vendredi_apres_midi: number;
+  huit_heures: number;
+  /** Parcours pour lesquels tout cours à 8 h est évité. */
+  parcours_sans_8h: string[];
+  journee_8h_18h30: number;
+  plafond_alternants_but3: number;
+  plafond_autres: number;
+  depassement: number;
+}
+
+export interface JourneeEtudiantsReponse {
+  semestre_group: string;
+  verrouille: string | null;
+  valeurs: JourneeEtudiants;
+  origine: JourneeEtudiants;
+  poids_maxi: number;
+  plafond_mini: number;
+  plafond_maxi: number;
+  parcours: string[];
+  /** Par parcours en alternance : premier jour de cours saisi (AAAA-MM-JJ), ou null s'il est déduit. */
+  debuts: Record<string, string | null>;
+  personnalise: boolean;
+}
+
+export async function lireJourneeEtudiants(groupe: string): Promise<JourneeEtudiantsReponse> {
+  return request<JourneeEtudiantsReponse>(`/generations/journee-etudiants/${encodeURIComponent(groupe)}`);
+}
+
+export async function reglerJourneeEtudiants(
+  groupe: string,
+  valeurs: JourneeEtudiants,
+  debuts: Record<string, string | null>,
+): Promise<JourneeEtudiantsReponse> {
+  return request<JourneeEtudiantsReponse>(`/generations/journee-etudiants/${encodeURIComponent(groupe)}`, {
+    method: "PUT",
+    body: JSON.stringify({ valeurs, debuts }),
+  });
+}
+
+export async function retablirJourneeEtudiants(groupe: string): Promise<JourneeEtudiantsReponse> {
+  return request<JourneeEtudiantsReponse>(`/generations/journee-etudiants/${encodeURIComponent(groupe)}`, {
+    method: "DELETE",
+  });
+}

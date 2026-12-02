@@ -1546,6 +1546,53 @@ def test_les_preferences_d_un_semestre_en_service_ne_se_modifient_pas(admin, gen
     assert admin.delete("/generations/preferences/odd").status_code == 409
 
 
+def test_la_journee_des_etudiants_et_le_debut_des_alternants_se_reglent_par_semestre(admin, generations_isolees):
+    """02/12/2026 : « condenser les cours, privilégier les élèves », pas de
+    lundi 8 h ni de vendredi après-midi, les alternants après le 12 mars.
+    Chaque choix fait pour ce semestre se règle à l'écran pour les suivants."""
+    from cal_iut.solver.journee_etudiant import ORIGINE, preferences_du_groupe
+
+    depart = admin.get("/generations/journee-etudiants/even").json()
+    assert depart["valeurs"] == depart["origine"]
+    assert depart["valeurs"]["lundi_8h"] == ORIGINE.lundi_8h and depart["valeurs"]["parcours_sans_8h"] == ["BUT3-DEV-FC"]
+    assert depart["personnalise"] is False and depart["verrouille"] is None
+    assert (depart["poids_maxi"], depart["plafond_mini"], depart["plafond_maxi"]) == (500, 3, 6)
+    # Un début par parcours en alternance, déduit tant que rien n'est saisi.
+    assert depart["debuts"] == {"BUT2-CREACOM-FC": None, "BUT3-CREACOM-FC": None, "BUT3-DEV-FC": None}
+    assert "BUT1" in depart["parcours"]
+    try:
+        valeurs = {**depart["valeurs"], "lundi_8h": 300, "parcours_sans_8h": ["BUT3-DEV-FC", "BUT3-CREACOM-FC"]}
+        reponse = admin.put(
+            "/generations/journee-etudiants/even",
+            json={"valeurs": valeurs, "debuts": {"BUT3-DEV-FC": "2027-03-15", "BUT2-CREACOM-FC": ""}},
+        )
+        assert reponse.status_code == 200, reponse.text
+        regle = reponse.json()
+        assert regle["valeurs"]["lundi_8h"] == 300 and regle["personnalise"] is True
+        assert regle["valeurs"]["parcours_sans_8h"] == ["BUT3-CREACOM-FC", "BUT3-DEV-FC"]
+        assert regle["debuts"] == {"BUT2-CREACOM-FC": None, "BUT3-CREACOM-FC": None, "BUT3-DEV-FC": "2027-03-15"}
+        assert preferences_du_groupe("even", CONFIG).lundi_8h == 300
+        assert preferences_du_groupe("odd", CONFIG) == ORIGINE
+        # Seul ce qui diffère de l'origine est gardé.
+        assert set(reglages.journee_etudiant(CONFIG)["even"]) == {"lundi_8h", "parcours_sans_8h"}
+        assert reglages.debuts_alternants(CONFIG) == {"even": {"BUT3-DEV-FC": "2027-03-15"}}
+
+        for mauvais in (
+            {"valeurs": {"lundi_8h": 501}},
+            {"valeurs": {"plafond_autres": 7}},
+            {"valeurs": {"inconnue": 1}},
+            {"valeurs": {"parcours_sans_8h": ["BUT9"]}},
+            {"valeurs": {}, "debuts": {"BUT1": "2027-03-15"}},
+            {"valeurs": {}, "debuts": {"BUT3-DEV-FC": "15 mars"}},
+        ):
+            assert admin.put("/generations/journee-etudiants/even", json=mauvais).status_code == 422, mauvais
+        assert admin.get("/generations/journee-etudiants/tout").status_code == 422
+    finally:
+        fin = admin.delete("/generations/journee-etudiants/even").json()
+    assert fin["personnalise"] is False and fin["valeurs"] == fin["origine"]
+    assert reglages.journee_etudiant(CONFIG) == {} and reglages.debuts_alternants(CONFIG) == {}
+
+
 def test_une_sae_absente_du_fichier_de_l_etablissement_est_listee(admin, generations_isolees, monkeypatch):
     """WSA610D (MMI Prévi du 02/12/2026) : arrivée dans la maquette après le
     fichier des dates, elle doit pouvoir être datée ou confiée au calcul."""
