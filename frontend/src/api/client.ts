@@ -2835,6 +2835,10 @@ export interface AnomalieSae {
 }
 
 export function fetchAnomaliesSae(): Promise<AnomalieSae[]> {
+  // `/api/v1/sae` ne connaît que le planning en service. Pendant la relecture
+  // d'un brouillon, ses semaines seraient lues avec les dates du brouillon
+  // (WS107 de novembre affichée en avril, retour du 02/12/2026).
+  if (brouillonEnRelecture !== null) return Promise.resolve([]);
   return request<{ anomalies?: AnomalieSae[] }>("/api/v1/sae").then((r) =>
     Array.isArray(r?.anomalies) ? r.anomalies : [],
   );
