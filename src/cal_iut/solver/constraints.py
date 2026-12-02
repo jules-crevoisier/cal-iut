@@ -334,6 +334,24 @@ def td_par_parcours(
     return resultat
 
 
+def triplets_tp_au_meme_niveau(
+    sessions: list[SessionToPlace],
+    groups: list[Group] | None,
+) -> list[tuple[str, str, str]]:
+    """`(tp_a, tp_b, td)` : deux TP jumeaux et un TD du même module et du même
+    parcours. La règle « groupes de TP au même niveau » demande que les deux
+    TP soient du même côté du TD (cf. `add_tp_au_meme_niveau_constraints`).
+    Sert à ceux qui déplacent une séance sans passer par un modèle."""
+    tds = td_par_parcours(sessions, groups)
+    triplets: list[tuple[str, str, str]] = []
+    for parcours, a, b in seances_jumelles(sessions, groups):
+        if a.session_type != SessionType.TP:
+            continue
+        for td in tds.get((a.course_code, a.semestre, parcours), ()):
+            triplets.append((a.id, b.id, td.id))
+    return triplets
+
+
 def add_tp_au_meme_niveau_constraints(
     model: cp_model.CpModel,
     sessions: list[SessionToPlace],

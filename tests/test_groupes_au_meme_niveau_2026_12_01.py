@@ -113,3 +113,41 @@ def test_la_repartition_garde_les_tp_jumeaux_du_meme_cote_du_td():
     assert cote("tp2-a") == cote("tp2-b")
     assert semaine["tp1-a"] <= semaine["td1"]  # le TD attend le TP qui le précède
     assert semaine["tp1-b"] <= semaine["td1"]
+
+
+def test_le_reequilibrage_ne_separe_pas_des_tp_jumeaux_par_un_td():
+    """Run réel du 02/12/2026 : des semaines sans solution ont été rééquilibrées
+    et 24 TD sur 296 se sont retrouvés entre deux TP jumeaux. Un TP ne change
+    de côté d'un TD que si son jumeau y est déjà."""
+    from cal_iut.solver.constraints import triplets_tp_au_meme_niveau
+    from cal_iut.solver.decomposed import _rebalance_failed_weeks
+
+    td = _seance("td1", SessionType.TD, "td-ab", 2)
+    tp_a = _seance("tp1-a", SessionType.TP, "tp-a", 1)
+    tp_b = _seance("tp1-b", SessionType.TP, "tp-b", 1)
+    seances = [td, tp_a, tp_b]
+
+    triplets = triplets_tp_au_meme_niveau(seances, GROUPES)
+    assert ("tp1-a", "tp1-b", "td1") in triplets
+    niveau: dict[str, list[tuple[str, str, str]]] = {}
+    for triplet in triplets:
+        for sid in triplet:
+            niveau.setdefault(sid, []).append(triplet)
+
+    # Semaine 0 : les deux TP. Semaine 1 : le TD. La semaine 0 est en échec.
+    # Sortir un seul TP le mettrait dans la semaine du TD ou après, sans son
+    # jumeau : mieux vaut ne rien déplacer.
+    par_semaine = {0: [tp_a, tp_b], 1: [td], 2: [], 3: []}
+    semaine = {"tp1-a": 0, "tp1-b": 0, "td1": 1}
+    groupes = {g.id: g for g in GROUPES}
+    _rebalance_failed_weeks(
+        [0], par_semaine, semaine, {s.id: s for s in seances}, weeks=4, duos=None,
+        cohorts={"tp-a": {"tp-a", "td-ab", "promo"}, "tp-b": {"tp-b", "td-ab", "promo"}},
+        group_by_id=groupes, teacher_weekly_cap_slots=30, fi_cap_slots=30, fc_cap_slots=30,
+        fi_min_week=0, niveau_tp=niveau, max_moves_per_week=1,
+    )
+
+    def cote(sid: str) -> int:
+        return (semaine[sid] > semaine["td1"]) - (semaine[sid] < semaine["td1"])
+
+    assert cote("tp1-a") == cote("tp1-b")
