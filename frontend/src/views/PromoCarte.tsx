@@ -89,14 +89,12 @@ export function PromoCarte({
   conflits,
 }: PromoCarteProps) {
   const { estAdmin } = useDroits();
-  const dur = r.dur || 1;
-  const durLabel = dur > 1 ? `${(dur * 1.5).toFixed(1).replace(".0", "").replace(".", ",")} h` : "";
   const nomsComplets = r.te.map((tc) => nomComplet(teacherLabels[tc] ?? tc));
   const nomsCourts = r.te.map((tc) => nomCourt(teacherLabels[tc] ?? tc));
   const verrouillee = source?.locked ?? r.locked;
   const infobulle = [
     `${r.c}${r.n ? ` — ${r.n}` : ""}`,
-    [r.t, r.ev ? "évaluation" : "", durLabel].filter(Boolean).join(" · "),
+    [r.t, r.ev ? "évaluation" : ""].filter(Boolean).join(" · "),
     nomsComplets.join(", "),
     salleAffichee ? `Salle ${salleAffichee}` : "Salle à définir",
     ...(conflits?.salle ?? []).map((m) => `⚠ Conflit de salle : ${m}`),
@@ -149,7 +147,6 @@ export function PromoCarte({
         <span className="ty">
           {r.t}
           {r.ev ? " · éval" : ""}
-          {durLabel ? ` · ${durLabel}` : ""}
         </span>
         {swapTarget && <span className="promo-chip__echange">échanger</span>}
         {(conflitSalle || conflitEnseignant) && (
