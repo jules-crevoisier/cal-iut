@@ -768,6 +768,10 @@ class WeekAssignmentResult:
     objectif: int = 0
     cout_lissage: int = 0
     objectif_par_famille: dict[str, int] = field(default_factory=dict)
+    # Débuts des alternants tenus en dur, et ceux qui ne sont qu'une
+    # préférence faute de place (cf. `assign_weeks::debut_alternants`).
+    debuts_tenus: dict[str, int] = field(default_factory=dict)
+    debuts_souples: dict[str, int] = field(default_factory=dict)
 
 
 def weekly_cap_exceptions_by_parcours_week(
@@ -988,6 +992,15 @@ def assign_weeks(
     # un interdit : mesuré le 01/12/2026, un plafond strict à 4 rend la
     # répartition réelle impossible (modules comprimés par leurs dates).
     module_pace_weight: int = 150,
+    # Semaine à partir de laquelle chaque parcours en alternance peut avoir
+    # cours (cf. `solver/debut_alternants.py`) : le pair ne se glisse pas
+    # autour des cours de l'impair. Dure pour un parcours dont toutes les
+    # séances tiennent dans les semaines qui restent ; sinon, ou si
+    # `debut_alternants_dur` est faux, chaque séance placée avant coûte
+    # `debut_alternants_weight`.
+    debut_alternants: dict[str, int] | None = None,
+    debut_alternants_dur: bool = True,
+    debut_alternants_weight: int = 400,
 ) -> WeekAssignmentResult:
     """Étage 2 : une semaine par séance (domaine ~n_weeks, pas ~n_weeks*30)."""
     model = cp_model.CpModel()
@@ -1460,6 +1473,54 @@ def assign_weeks(
             days_set = allowed_week_days_for_parcours(presence, calendar, week_offset, weeks)
             for key in presence.parcours_keys:
                 presence_days_by_parcours[key] = days_set
+
+    # -- Début du semestre des alternants (cf. `debut_alternants`) --
+    debuts_tenus: dict[str, int] = {}
+    debuts_souples: dict[str, int] = {}
+    if debut_alternants and cohorts:
+        parcours_du_groupe = {g.id: g.parcours for g in groups}
+        tient: dict[str, bool] = {}
+        for cohort_ids in cohorts.values():
+            parcours = next((parcours_du_groupe[g] for g in cohort_ids if g in parcours_du_groupe), "")
+            debut = debut_alternants.get(parcours)
+            if debut is None or "FC" not in parcours:
+                continue
+            a_placer = sum(
+                max(1, s.duration_slots) for s in sessions if cohort_ids.intersection(s.group_ids)
+            )
+            if not a_placer:
+                continue
+            fermes = set(blocked_by_parcours.get(parcours, set()))
+            for gid in cohort_ids:
+                fermes |= (blocked_by_group or {}).get(gid, set())
+            ouverts = _physical_slots_by_week(
+                parcours, weeks, calendar, week_offset, fermes,
+                presence_days_by_parcours.get(parcours), True,
+                _evenements_du_parcours(planning_event_blocked, parcours),
+            )
+            place = sum(
+                min(max(fc_cap_slots, (cap_exceptions or {}).get((parcours, w), 0)), ouverts[w] - physical_margin)
+                for w in range(min(debut, weeks), weeks)
+                if ouverts[w] - physical_margin >= 1
+            )
+            tient[parcours] = tient.get(parcours, True) and a_placer <= place
+        for parcours, ok in tient.items():
+            cible = debuts_tenus if ok and debut_alternants_dur else debuts_souples
+            cible[parcours] = min(debut_alternants[parcours], max_week)
+        for s in sessions:
+            if s.parcours in debuts_tenus:
+                model.add(week_var[s.id] >= debuts_tenus[s.parcours])
+            elif s.parcours in debuts_souples and debut_alternants_weight > 0:
+                avant = model.new_bool_var(f"debutalt_{s.id}")
+                model.add(week_var[s.id] >= debuts_souples[s.parcours]).only_enforce_if(avant.Not())
+                objective_terms.append(avant * debut_alternants_weight)
+        if debuts_tenus:
+            # Les semaines d'avant sont fermées pour tout le reste du modèle
+            # (semaines visées, lissage) comme avant une rentrée.
+            fc_min_week = {
+                **(fc_min_week or {}),
+                **{p: max(w, (fc_min_week or {}).get(p, 0)) for p, w in debuts_tenus.items()},
+            }
 
     numero_exces = 0
     termes_lissage: list[cp_model.LinearExpr] = []
@@ -2152,6 +2213,8 @@ def assign_weeks(
         objectif=int(solver.objective_value) if objective_terms else 0,
         cout_lissage=int(solver.value(sum(termes_lissage))) if termes_lissage else 0,
         objectif_par_famille=_objectif_par_famille(solver, objective_terms),
+        debuts_tenus=debuts_tenus,
+        debuts_souples=debuts_souples,
     )
 
 
@@ -3689,6 +3752,14 @@ def solve_decomposed(
     from cal_iut.solver.premiere_semaine import premiere_semaine_fi
 
     fi_min_week = premiere_semaine_fi(semestre)
+    # Le semestre des alternants commence quand celui de l'autre groupe est
+    # fini pour eux (cf. `solver/debut_alternants.py`).
+    from cal_iut.solver.debut_alternants import semaines_de_debut
+
+    debut_alternants = (
+        semaines_de_debut(semestre, list(calendar.teaching_mondays), week_offset)
+        if calendar is not None else {}
+    )
 
     # Dérogation ciblée au plafond hebdomadaire (14/08/2026, cf.
     # `WeeklyCapException`, `assign_weeks::cap_exceptions`, docs/DATA.md §62).
@@ -3734,7 +3805,11 @@ def solve_decomposed(
 
     depart = time.monotonic()
     marges = [stage2_cap_margin] if stage2_cap_margin <= 0 else [stage2_cap_margin, 0]
-    for marge in marges:
+    # D'abord le début des alternants en dur ; si la répartition est alors
+    # impossible (les enseignants ne sont pas comptés dans le test de place),
+    # une seconde fois en préférence.
+    essais = [(marge, dur) for dur in ((True, False) if debut_alternants else (True,)) for marge in marges]
+    for marge, debut_dur in essais:
         stage2_fi_cap = max(1, fi_cap_slots - marge)
         stage2_fc_cap = max(1, fc_cap_slots - marge)
         week_result = assign_weeks(
@@ -3760,14 +3835,30 @@ def solve_decomposed(
             cap_exceptions=cap_exceptions,
             physical_margin=physical_margin,
             spread_weight=spread_weight,
+            debut_alternants=debut_alternants, debut_alternants_dur=debut_dur,
         )
         if week_result.status in ("OPTIMAL", "FEASIBLE"):
             break
-        if marge:
-            _journal(
-                depart,
-                f"répartition par semaine avec {marge} créneau(x) de marge : {week_result.status}, reprise sans marge",
-            )
+        _journal(
+            depart,
+            f"répartition par semaine avec {marge} créneau(x) de marge"
+            + (", début des alternants imposé" if debut_alternants and debut_dur else "")
+            + f" : {week_result.status}",
+        )
+    if debut_alternants:
+        _journal(
+            depart,
+            "début des alternants : "
+            + ", ".join(
+                [f"{p} semaine {w}" for p, w in sorted(week_result.debuts_tenus.items())]
+                + [f"{p} semaine {w} (préférence)" for p, w in sorted(week_result.debuts_souples.items())]
+            ),
+        )
+        # La suite (coupes, déplacements de secours) respecte les débuts tenus.
+        fc_min_week = {
+            **fc_min_week,
+            **{p: max(w, fc_min_week.get(p, 0)) for p, w in week_result.debuts_tenus.items()},
+        }
     _journal(
         depart,
         f"répartition par semaine : {week_result.status}, {len(unlocked)} séances, "
@@ -4021,6 +4112,7 @@ def solve_decomposed(
             spread_weight=spread_weight, forbidden_combinations=coupes,
             planning_event_blocked=planning_event_blocked,
             depart=dict(week_by_session), poids_stabilite=POIDS_STABILITE_REPRISE,
+            debut_alternants=week_result.debuts_souples, debut_alternants_dur=False,
         )
         if relance.status not in ("OPTIMAL", "FEASIBLE"):
             break  # les coupes rendent l'étage 2 infaisable : on garde l'existant

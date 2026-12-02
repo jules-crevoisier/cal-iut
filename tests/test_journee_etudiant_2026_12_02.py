@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GROUPES = load_groups(ROOT / "data" / "config")
 RIEN = Preferences(
     trou=0, jour_de_presence=0, seance_seule=0, lundi_8h=0, vendredi_apres_midi=0, depassement=0,
-    journee_8h_18h30=0,
+    journee_8h_18h30=0, huit_heures=0,
 )
 
 
@@ -100,6 +100,24 @@ def test_lundi_8h_et_vendredi_apres_midi_sont_evites() -> None:
     assert cout == 20
     cout, _ = _resoudre([_seance("a", duree=2)], {"a": [27]}, preferences)
     assert cout == 30
+
+
+def test_le_8h_est_evite_pour_les_parcours_designes() -> None:
+    preferences = replace(RIEN, huit_heures=80, parcours_sans_8h=("BUT3-DEV-FC",))
+    fc = [_seance("a", "but3-dev-fc-tp-e", parcours="BUT3-DEV-FC")]
+    # Mardi 8 h ou mardi 9 h 30 : 9 h 30.
+    cout, debuts = _resoudre(fc, {"a": [6, 7]}, preferences)
+    assert (cout, debuts["a"]) == (0, 7)
+    cout, _ = _resoudre(fc, {"a": [6]}, preferences)
+    assert cout == 80
+    # Les autres parcours ne sont pas concernés.
+    cout, _ = _resoudre([_seance("a")], {"a": [6]}, preferences)
+    assert cout == 0
+    assert valider({"parcours_sans_8h": ["BUT3-DEV-FC", "BUT2-CREACOM-FC"]}) == {
+        "parcours_sans_8h": ("BUT2-CREACOM-FC", "BUT3-DEV-FC")
+    }
+    with pytest.raises(ValueError):
+        valider({"parcours_sans_8h": "BUT3-DEV-FC"})
 
 
 def test_la_sixieme_seance_de_la_journee_coute_aux_alternants_et_aux_but3() -> None:

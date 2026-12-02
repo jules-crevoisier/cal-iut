@@ -48,10 +48,18 @@ class Preferences:
     jour_de_presence: int = 40
     # Une journée où il ne vient que pour un créneau d'1 h 30.
     seance_seule: int = 80
-    # Un cours le lundi à 8 h.
-    lundi_8h: int = 20
+    # Un cours le lundi à 8 h. « Il faut vraiment insister » (02/12/2026) :
+    # 20 puis 15 laissaient 2,8 lundis à 8 h par groupe de BUT1.
+    lundi_8h: int = 150
     # Un créneau de cours le vendredi après-midi.
-    vendredi_apres_midi: int = 15
+    vendredi_apres_midi: int = 120
+    # Un cours à 8 h, quel que soit le jour, pour les parcours de
+    # `parcours_sans_8h` (« on évite un max le 8 h pour les DEV FC de
+    # troisième année »). S'ajoute à `lundi_8h` le lundi. Plus faible que le
+    # vendredi après-midi : leurs semaines sont comptées, c'est le 8 h qui
+    # cède en premier.
+    huit_heures: int = 80
+    parcours_sans_8h: tuple[str, ...] = ("BUT3-DEV-FC",)
     # Une journée qui commence à 8 h ET finit à 18 h 30.
     journee_8h_18h30: int = 60
     # Créneaux de cours par jour au-delà desquels chaque créneau coûte
@@ -69,23 +77,35 @@ class Preferences:
         return any((
             self.trou, self.jour_de_presence, self.seance_seule, self.lundi_8h,
             self.vendredi_apres_midi, self.depassement, self.journee_8h_18h30,
+            self.huit_heures and self.parcours_sans_8h,
         ))
 
 
 ORIGINE = Preferences()
 CLES = tuple(f.name for f in fields(Preferences))
 _PLAFONDS = ("plafond_alternants_but3", "plafond_autres")
+_LISTES = ("parcours_sans_8h",)
+MAXI_PARCOURS = 40
 
 
-def valider(valeurs: object) -> dict[str, int]:
+def valider(valeurs: object) -> dict[str, int | tuple[str, ...]]:
     """Les valeurs saisies, limitées aux clés connues. `ValueError` avec un
     message à afficher."""
     if not isinstance(valeurs, dict):
         raise ValueError("Les préférences doivent être un objet {clé: nombre}.")  # noqa: TRY004
-    sortie: dict[str, int] = {}
+    sortie: dict[str, int | tuple[str, ...]] = {}
     for cle, valeur in valeurs.items():
         if cle not in CLES:
             raise ValueError(f"Préférence inconnue : {cle}.")
+        if cle in _LISTES:
+            if (
+                not isinstance(valeur, (list, tuple))
+                or len(valeur) > MAXI_PARCOURS
+                or not all(isinstance(v, str) and v.strip() for v in valeur)
+            ):
+                raise ValueError(f"{cle} doit être une liste de parcours.")
+            sortie[cle] = tuple(sorted({v.strip() for v in valeur}))
+            continue
         if isinstance(valeur, bool) or not isinstance(valeur, int):
             raise ValueError(f"{cle} doit être un nombre entier.")  # noqa: TRY004
         if cle in _PLAFONDS:
@@ -202,6 +222,7 @@ def add_journee_etudiant_penalties(
                 for q in range(p, p + duree):
                     occupants[q].append(b)
         plafond = preferences.plafond(parcours)
+        sans_8h = bool(preferences.huit_heures) and parcours in preferences.parcours_sans_8h
         for j in range(jours):
             jour_de_semaine = j % DAYS_PER_WEEK
             if not any(occupants[j * SLOTS_PER_DAY + k] for k in range(SLOTS_PER_DAY)):
@@ -226,6 +247,8 @@ def add_journee_etudiant_penalties(
 
             if preferences.lundi_8h and jour_de_semaine == 0 and pris[0] is not None and pris[0] is not fixe:
                 penalites.append(pris[0] * preferences.lundi_8h)
+            if sans_8h and pris[0] is not None and pris[0] is not fixe:
+                penalites.append(pris[0] * preferences.huit_heures)
             if preferences.vendredi_apres_midi and jour_de_semaine == DAYS_PER_WEEK - 1:
                 for o in pris[PREMIER_CRENEAU_APRES_MIDI:]:
                     if o is not None and o is not fixe:
