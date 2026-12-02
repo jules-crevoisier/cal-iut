@@ -53,16 +53,17 @@ def test_sans_lissage_le_depart_desequilibre_reste():
 
 
 def test_chaque_semaine_ouverte_recoit_sa_part():
-    charges = _charges(20)
+    charges = _charges(160)
     # 60 créneaux sur 6 semaines égales : 10 visés, 2 de tolérance.
     assert min(charges) >= 8
+    assert max(charges) <= 12
     assert sum(charges) == 60
 
 
 def test_une_semaine_a_moitie_prise_par_une_sae_ne_depasse_pas_ce_qu_elle_peut_recevoir():
     # Semaine 2 : trois jours de SAE, il reste 12 créneaux (10 avec la marge).
     sae = {"BUT1": {(2, 0), (2, 1), (2, 2)}}
-    charges = _charges(20, blocked_by_parcours=sae)
+    charges = _charges(160, blocked_by_parcours=sae)
     # Elle reste légère : charger une semaine de SAE coûte plus que le lissage.
     assert charges[2] <= 10
     assert min(c for w, c in enumerate(charges) if w != 2) >= 8
