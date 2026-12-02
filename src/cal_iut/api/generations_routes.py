@@ -1313,6 +1313,92 @@ def revenir_aux_plafonds_d_origine(groupe: str, request: Request) -> dict:
     return _plafonds(groupe)
 
 
+# ── Préférences du calcul : première semaine, journées des enseignants ──
+
+
+class PreferencesRequest(BaseModel):
+    premiere_semaine_fi: int
+    journee_a_une_seance: int
+
+
+def _preferences(groupe: str) -> dict:
+    from cal_iut.calendar.academic import build_default_calendar_2026_2027, semester_week_offset
+    from cal_iut.ingestion import reglages
+    from cal_iut.ingestion.pipeline import SEMESTRE_GROUP_ANCHOR
+    from cal_iut.solver import journee_enseignant, premiere_semaine
+
+    config = taches.RACINE / "data" / "config"
+    calendrier = build_default_calendar_2026_2027()
+    decalage = semester_week_offset(calendrier, SEMESTRE_GROUP_ANCHOR[groupe])
+    lundis = [lundi.isoformat() for lundi in calendrier.teaching_mondays[decalage : decalage + premiere_semaine.MAXI + 1]]
+    motif = _semestre_verrouille(groupe)
+    if motif and "en service" in motif:
+        motif = (
+            f"Le {taches.GROUPES[groupe]['libelle'].lower()} est déjà en service : ces préférences ne se "
+            "modifient plus, elles servent à contrôler son planning."
+        )
+    return {
+        "semestre_group": groupe,
+        "verrouille": motif,
+        "premiere_semaine_fi": premiere_semaine.premiere_semaine_fi_du_groupe(groupe, config),
+        "journee_a_une_seance": journee_enseignant.poids_du_groupe(groupe, config),
+        "origine": {
+            "premiere_semaine_fi": premiere_semaine.ORIGINE[groupe],
+            "journee_a_une_seance": journee_enseignant.ORIGINE,
+        },
+        # Lundi de chaque semaine proposable : à l'écran on choisit une date,
+        # pas un numéro de semaine du calcul.
+        "lundis": lundis,
+        "poids_maxi": journee_enseignant.MAXI,
+        "personnalise": groupe in reglages.premiere_semaine_fi(config)
+        or groupe in reglages.poids_journee_a_une_seance(config),
+    }
+
+
+@router.get("/preferences/{groupe}")
+def preferences_du_calcul(groupe: str) -> dict:
+    if groupe not in taches.GROUPES:
+        raise HTTPException(422, f"Groupe de semestres inconnu : {groupe!r}")
+    return _preferences(groupe)
+
+
+@router.put("/preferences/{groupe}")
+def regler_les_preferences(groupe: str, body: PreferencesRequest, request: Request) -> dict:
+    """Première semaine de cours des étudiants en formation initiale, et
+    poids de la préférence « pas de journée d'enseignant à une seule séance »."""
+    from cal_iut.ingestion import reglages
+    from cal_iut.solver import journee_enseignant, premiere_semaine
+
+    _refuser_si_source_verrouillee(groupe)
+    config = taches.RACINE / "data" / "config"
+    try:
+        semaine = premiere_semaine.valider(body.premiere_semaine_fi)
+        poids = journee_enseignant.valider(body.journee_a_une_seance)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if semaine >= len(_preferences(groupe)["lundis"]):
+        raise HTTPException(422, "Cette semaine est après la fin du semestre.")
+    par = _auteur(request)
+    reglages.definir_premiere_semaine_fi(
+        config, groupe, None if semaine == premiere_semaine.ORIGINE[groupe] else semaine, par
+    )
+    reglages.definir_poids_journee_a_une_seance(
+        config, groupe, None if poids == journee_enseignant.ORIGINE else poids, par
+    )
+    return _preferences(groupe)
+
+
+@router.delete("/preferences/{groupe}")
+def revenir_aux_preferences_d_origine(groupe: str, request: Request) -> dict:
+    from cal_iut.ingestion import reglages
+
+    _refuser_si_source_verrouillee(groupe)
+    config = taches.RACINE / "data" / "config"
+    reglages.definir_premiere_semaine_fi(config, groupe, None, _auteur(request))
+    reglages.definir_poids_journee_a_une_seance(config, groupe, None, _auteur(request))
+    return _preferences(groupe)
+
+
 class CoursHorsMaquetteRequest(BaseModel):
     code: str
     nom: str

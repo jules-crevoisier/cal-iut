@@ -3050,3 +3050,42 @@ export function validerEvaluation(
 export function fetchAnnuaireEnseignants(): Promise<AnnuaireEnseignantsReponse> {
   return request<AnnuaireEnseignantsReponse>("/reference/enseignants");
 }
+
+// ── Préférences du calcul : première semaine, journées des enseignants ──
+
+export interface PreferencesCalcul {
+  /** Numéro de la première semaine de cours des étudiants en formation initiale (0 = première du semestre). */
+  premiere_semaine_fi: number;
+  /** Poids de la préférence « pas de journée d'enseignant à une seule séance » (0 = coupée). */
+  journee_a_une_seance: number;
+}
+
+export interface PreferencesCalculReponse extends PreferencesCalcul {
+  semestre_group: string;
+  verrouille: string | null;
+  origine: PreferencesCalcul;
+  /** Lundi (AAAA-MM-JJ) de chaque semaine proposable, dans l'ordre. */
+  lundis: string[];
+  poids_maxi: number;
+  personnalise: boolean;
+}
+
+export async function lirePreferencesCalcul(groupe: string): Promise<PreferencesCalculReponse> {
+  return request<PreferencesCalculReponse>(`/generations/preferences/${encodeURIComponent(groupe)}`);
+}
+
+export async function reglerPreferencesCalcul(
+  groupe: string,
+  preferences: PreferencesCalcul,
+): Promise<PreferencesCalculReponse> {
+  return request<PreferencesCalculReponse>(`/generations/preferences/${encodeURIComponent(groupe)}`, {
+    method: "PUT",
+    body: JSON.stringify(preferences),
+  });
+}
+
+export async function retablirPreferencesCalcul(groupe: string): Promise<PreferencesCalculReponse> {
+  return request<PreferencesCalculReponse>(`/generations/preferences/${encodeURIComponent(groupe)}`, {
+    method: "DELETE",
+  });
+}
