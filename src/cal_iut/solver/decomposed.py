@@ -3582,8 +3582,14 @@ def solve_decomposed(
             elif w not in failed_weeks:
                 failed_weeks.append(w)
 
+        def _par_parcours(w: int) -> str:
+            comptes: dict[str, int] = defaultdict(int)
+            for s in sessions_by_week.get(w, ()):
+                comptes[s.parcours] += 1
+            return ", ".join(f"{parcours} {n}" for parcours, n in sorted(comptes.items()))
+
         sans_solution = [
-            f"{w} ({statut}, {len(sessions_by_week.get(w, ()))} séances)"
+            f"{w} ({statut}, {len(sessions_by_week.get(w, ()))} séances : {_par_parcours(w)})"
             for w, statut, _ in results
             if statut not in ("OPTIMAL", "FEASIBLE", "NO_SESSIONS")
         ]
@@ -3658,6 +3664,14 @@ def solve_decomposed(
             break  # aucune semaine prouvée : les coupes n'ont rien à apprendre
         coupes.extend(nouvelles)
         _journal(depart, f"tour {tour + 1} : {len(nouvelles)} coupe(s), nouvelle répartition par semaine")
+        for semaine_coupee, noyau in nouvelles:
+            # Les séances qui ne tiennent pas ensemble dans la semaine : sans
+            # elles, on sait qu'une semaine est impossible, jamais pourquoi.
+            _journal(
+                depart,
+                f"  semaine {semaine_coupee}, {len(noyau)} séance(s) incompatibles : "
+                + ", ".join(sorted(noyau)[:40]) + (" …" if len(noyau) > 40 else ""),
+            )
 
         relance = assign_weeks(
             unlocked, groups, weeks,
