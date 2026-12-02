@@ -1446,6 +1446,101 @@ def revenir_aux_preferences_d_origine(groupe: str, request: Request) -> dict:
     return _preferences(groupe)
 
 
+# ── Journées des étudiants : condensation, début des alternants ──────────
+
+
+class JourneeEtudiantsRequest(BaseModel):
+    valeurs: dict
+    debuts: dict | None = None
+
+
+def _journee_etudiants(groupe: str) -> dict:
+    from dataclasses import asdict
+
+    from cal_iut.ingestion import reglages
+    from cal_iut.solver import journee_etudiant
+
+    config = taches.RACINE / "data" / "config"
+    alternants = sorted({s.parcours for s in _seances_du_groupe(groupe) if s.parcours and "FC" in s.parcours})
+    saisis = reglages.debuts_alternants(config).get(groupe) or {}
+
+    def en_clair(preferences) -> dict:
+        valeurs = asdict(preferences)
+        valeurs["parcours_sans_8h"] = sorted(valeurs["parcours_sans_8h"])
+        return valeurs
+
+    motif = _semestre_verrouille(groupe)
+    if motif and "en service" in motif:
+        motif = (
+            f"Le {taches.GROUPES[groupe]['libelle'].lower()} est déjà en service : ces préférences ne se "
+            "modifient plus, elles servent à contrôler son planning."
+        )
+    return {
+        "semestre_group": groupe,
+        "verrouille": motif,
+        "valeurs": en_clair(journee_etudiant.preferences_du_groupe(groupe, config)),
+        "origine": en_clair(journee_etudiant.ORIGINE),
+        "poids_maxi": journee_etudiant.POIDS_MAXI,
+        "plafond_mini": journee_etudiant.PLAFOND_MINI,
+        "plafond_maxi": journee_etudiant.PLAFOND_MAXI,
+        "parcours": sorted({s.parcours for s in _seances_du_groupe(groupe) if s.parcours}),
+        # Début du semestre par parcours en alternance : une date saisie, ou
+        # `None` (déduit au calcul : la semaine qui suit leur dernier cours
+        # de l'autre semestre).
+        "debuts": {parcours: saisis.get(parcours) for parcours in alternants},
+        "personnalise": groupe in reglages.journee_etudiant(config) or groupe in reglages.debuts_alternants(config),
+    }
+
+
+@router.get("/journee-etudiants/{groupe}")
+def journee_des_etudiants(groupe: str) -> dict:
+    if groupe not in taches.GROUPES:
+        raise HTTPException(422, f"Groupe de semestres inconnu : {groupe!r}")
+    return _journee_etudiants(groupe)
+
+
+@router.put("/journee-etudiants/{groupe}")
+def regler_la_journee_des_etudiants(groupe: str, body: JourneeEtudiantsRequest, request: Request) -> dict:
+    """Poids des préférences « journées regroupées, sans trous » (demande du
+    02/12/2026) et premier jour de cours de chaque parcours en alternance."""
+    from dataclasses import asdict
+
+    from cal_iut.ingestion import reglages
+    from cal_iut.solver import debut_alternants, journee_etudiant
+
+    _refuser_si_source_verrouillee(groupe)
+    config = taches.RACINE / "data" / "config"
+    try:
+        valeurs = journee_etudiant.valider(body.valeurs)
+        # Une date vide : début déduit, on ne garde que les dates saisies.
+        debuts = debut_alternants.valider({p: d for p, d in (body.debuts or {}).items() if d})
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    connus = set(_journee_etudiants(groupe)["parcours"])
+    inconnus = sorted((set(valeurs.get("parcours_sans_8h", ())) | set(debuts)) - connus)
+    if inconnus:
+        raise HTTPException(422, f"Parcours inconnu dans ce semestre : {', '.join(inconnus)}.")
+    origine = asdict(journee_etudiant.ORIGINE)
+    differents = {cle: valeur for cle, valeur in valeurs.items() if valeur != origine[cle]}
+    par = _auteur(request)
+    reglages.definir_journee_etudiant(
+        config, groupe, {c: list(v) if isinstance(v, tuple) else v for c, v in differents.items()} or None, par
+    )
+    reglages.definir_debuts_alternants(config, groupe, debuts or None, par)
+    return _journee_etudiants(groupe)
+
+
+@router.delete("/journee-etudiants/{groupe}")
+def revenir_a_la_journee_d_origine(groupe: str, request: Request) -> dict:
+    from cal_iut.ingestion import reglages
+
+    _refuser_si_source_verrouillee(groupe)
+    config = taches.RACINE / "data" / "config"
+    reglages.definir_journee_etudiant(config, groupe, None, _auteur(request))
+    reglages.definir_debuts_alternants(config, groupe, None, _auteur(request))
+    return _journee_etudiants(groupe)
+
+
 class CoursHorsMaquetteRequest(BaseModel):
     code: str
     nom: str
