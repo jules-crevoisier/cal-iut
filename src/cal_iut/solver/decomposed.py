@@ -405,8 +405,17 @@ def _physical_slots_by_week(
     presence_days: set[tuple[int, int]] | None,
     is_fc: bool,
     event_slots: set[tuple[int, int, int]] | None = None,
+    plafond_jour_partage: int | None = None,
 ) -> list[int]:
     """
+    `plafond_jour_partage` : créneaux de cours qu'un étudiant du parcours peut
+    avoir un jour où la promotion est déjà prise en partie (`event_slots` :
+    cours de l'autre groupe de semestres, événement). Ces jours-là ne restent
+    ouverts que les créneaux qui n'y font pas dépasser ce nombre : les
+    alternants suivent l'impair jusqu'à la mi-mars, et le pair remplissait
+    leurs journées de 8 h à 18 h 30 autour de lui. `None` : tout créneau
+    libre compte.
+
     Nombre de créneaux RÉELLEMENT enseignables par semaine pour ce parcours :
     jours ouvrables restants une fois retirés les jours fériés, les journées
     SAE sanctuarisées et — pour la FI seulement — le jeudi après-midi réservé
@@ -443,9 +452,16 @@ def _physical_slots_by_week(
         # 01/12/2026, sur les données réelles du pair, l'étage 2 remplissait
         # une cohorte à son plafond dans une semaine où un événement lui
         # retirait des créneaux, et l'étage 3 prouvait la semaine impossible.
+        retires = 0
         if event_slots:
-            ouverts -= {(d, k) for (wk, d, k) in event_slots if wk == w}
-        result.append(len(ouverts))
+            pris = {(d, k) for (wk, d, k) in event_slots if wk == w} & ouverts
+            ouverts -= pris
+            if plafond_jour_partage is not None:
+                for d in {d for d, _ in pris}:
+                    libres = sum(1 for jour, _ in ouverts if jour == d)
+                    deja = sum(1 for jour, _ in pris if jour == d)
+                    retires += libres - min(libres, max(0, plafond_jour_partage - deja))
+        result.append(len(ouverts) - retires)
     return result
 
 
@@ -1443,6 +1459,11 @@ def assign_weeks(
 
     numero_exces = 0
     termes_lissage: list[cp_model.LinearExpr] = []
+    # Plafond de créneaux par jour des préférences de la journée des
+    # étudiants (cf. `solver/journee_etudiant.py`).
+    from cal_iut.solver.journee_etudiant import preferences_du_semestre
+
+    journee = preferences_du_semestre(next((s.semestre for s in sessions), None))
     # -- Plafond horaire hebdomadaire (dur, direct sur week_var) --
     if cohorts:
         group_by_id = {g.id: g for g in groups}
@@ -1484,6 +1505,22 @@ def assign_weeks(
                 presence_days_by_parcours.get(parcours_sample),
                 is_fc,
                 _evenements_du_parcours(planning_event_blocked, parcours_sample),
+            )
+            # Ce que la semaine reçoit sans faire dépasser à l'étudiant son
+            # plafond de créneaux les jours déjà pris en partie par l'autre
+            # groupe de semestres. Préférence et non plafond : en dur, les
+            # BUT2 en alternance n'avaient plus assez de semaines (mesuré le
+            # 02/12/2026, répartition impossible avec la marge).
+            sans_depasser = (
+                _physical_slots_by_week(
+                    parcours_sample, weeks, calendar, week_offset,
+                    combined_blocked_days,
+                    presence_days_by_parcours.get(parcours_sample),
+                    is_fc,
+                    _evenements_du_parcours(planning_event_blocked, parcours_sample),
+                    plafond_jour_partage=journee.plafond(parcours_sample),
+                )
+                if journee.depassement else physical
             )
             par_module: dict[tuple[str, str], dict[int, list[cp_model.IntVar]]] = defaultdict(
                 lambda: defaultdict(list)
@@ -1532,6 +1569,12 @@ def assign_weeks(
                 if terms:
                     model.add(sum(terms) <= cap_w)
                     charge_de_la_semaine[w] = (cap_w, sum(terms))
+                    if sans_depasser[w] < min(cap_w, physical[w]):
+                        de_trop = model.new_int_var(
+                            0, cap_w - sans_depasser[w], f"jourplein_{safe_key}_w{w}"
+                        )
+                        model.add_max_equality(de_trop, [0, sum(terms) - sans_depasser[w]])
+                        objective_terms.append(de_trop * journee.depassement)
                     # Plafond DUR ci-dessus, INCONFORT mou ci-dessous.
                     #
                     # Diagnostic du 26/08/2026 : aucune cohorte ne dépasse 69 %
@@ -2524,6 +2567,7 @@ def solve_week_detail(
         model, week_sessions, session_starts, groups, num_weeks,
         journee_etudiant
         or preferences_du_semestre(next((s.semestre for s in week_sessions), None)),
+        planning_event_blocked_local,
     )
 
     # Enseignants dont on veut une journée compacte (réglage « compacter la

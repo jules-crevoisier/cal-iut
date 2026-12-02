@@ -146,8 +146,17 @@ def add_journee_etudiant_penalties(
     groups: list[Group],
     weeks: int,
     preferences: Preferences = ORIGINE,
+    deja_pris: dict[str, set[tuple[int, int, int]]] | None = None,
 ) -> list[cp_model.LinearExpr]:
-    """Pénalités de la journée de chaque cohorte (cf. en-tête du module)."""
+    """Pénalités de la journée de chaque cohorte (cf. en-tête du module).
+
+    `deja_pris` : par parcours (`""` : tous), les `(semaine, jour, créneau)`
+    où la promotion est déjà prise sans que ce soit une séance du modèle : un
+    cours de l'autre groupe de semestres encore en service (les alternants
+    suivent le semestre impair jusqu'à la mi-mars), un événement du planning.
+    Pour l'étudiant ce sont des créneaux occupés : une séance placée juste
+    avant n'est ni seule dans la journée ni suivie d'un trou.
+    """
     if not preferences.actives:
         return []
     from cal_iut.solver.constraints import _valid_duration_starts
@@ -176,8 +185,14 @@ def add_journee_etudiant_penalties(
             debuts[s.id] = connus
         return connus
 
+    deja_pris = deja_pris or {}
+    fixe = model.new_constant(1)
     penalites: list[cp_model.LinearExpr] = []
     for cle, parcours, siennes in cohortes:
+        fixes = {
+            (w * DAYS_PER_WEEK + d) * SLOTS_PER_DAY + k
+            for w, d, k in deja_pris.get("", set()) | deja_pris.get(parcours, set())
+        }
         nom = cle.replace(":", "_").replace("-", "_")
         # Ce qui occupe chaque créneau de chaque jour.
         occupants: dict[int, list[cp_model.IntVar]] = {q: [] for q in range(jours * SLOTS_PER_DAY)}
@@ -189,9 +204,14 @@ def add_journee_etudiant_penalties(
         plafond = preferences.plafond(parcours)
         for j in range(jours):
             jour_de_semaine = j % DAYS_PER_WEEK
+            if not any(occupants[j * SLOTS_PER_DAY + k] for k in range(SLOTS_PER_DAY)):
+                continue  # aucune séance du modèle ne peut tomber ce jour-là
             pris: list[cp_model.IntVar | None] = []
             for k in range(SLOTS_PER_DAY):
                 qui = occupants[j * SLOTS_PER_DAY + k]
+                if j * SLOTS_PER_DAY + k in fixes:
+                    pris.append(fixe)
+                    continue
                 if not qui:
                     pris.append(None)
                     continue
@@ -204,11 +224,11 @@ def add_journee_etudiant_penalties(
                 continue
             creneaux = sum(presents)
 
-            if preferences.lundi_8h and jour_de_semaine == 0 and pris[0] is not None:
+            if preferences.lundi_8h and jour_de_semaine == 0 and pris[0] is not None and pris[0] is not fixe:
                 penalites.append(pris[0] * preferences.lundi_8h)
             if preferences.vendredi_apres_midi and jour_de_semaine == DAYS_PER_WEEK - 1:
                 for o in pris[PREMIER_CRENEAU_APRES_MIDI:]:
-                    if o is not None:
+                    if o is not None and o is not fixe:
                         penalites.append(o * preferences.vendredi_apres_midi)
 
             if preferences.journee_8h_18h30 and pris[0] is not None and pris[-1] is not None:

@@ -42,7 +42,7 @@ def _seance(sid: str, groupe: str = "but1-tp-a", duree: int = 1, parcours: str =
     )
 
 
-def _resoudre(seances, permis: dict[str, list[int]], preferences: Preferences):
+def _resoudre(seances, permis: dict[str, list[int]], preferences: Preferences, deja_pris=None):
     """`permis` : débuts permis par séance (30 positions). Renvoie (coût, débuts)."""
     model = cp_model.CpModel()
     debuts, intervalles = {}, []
@@ -51,7 +51,7 @@ def _resoudre(seances, permis: dict[str, list[int]], preferences: Preferences):
         debuts[s.id] = model.new_int_var_from_domain(domaine, s.id)
         intervalles.append(model.new_fixed_size_interval_var(debuts[s.id], s.duration_slots, f"i{s.id}"))
     model.add_no_overlap(intervalles)
-    termes = add_journee_etudiant_penalties(model, seances, debuts, GROUPES, 1, preferences)
+    termes = add_journee_etudiant_penalties(model, seances, debuts, GROUPES, 1, preferences, deja_pris)
     model.minimize(sum(termes))
     solver = cp_model.CpSolver()
     assert solver.solve(model) == cp_model.OPTIMAL
@@ -122,6 +122,21 @@ def test_une_journee_de_8h_a_18h30_est_evitee() -> None:
     assert cout == 60
 
 
+def test_un_cours_de_l_autre_semestre_compte_comme_un_creneau_occupe() -> None:
+    # Les alternants ont encore un cours du semestre impair le lundi de
+    # 9 h 30 à 12 h 30 : la séance vient s'y coller, sans trou ni journée à
+    # une séance.
+    preferences = replace(RIEN, trou=100, seance_seule=80, jour_de_presence=40)
+    pris = {"BUT3-DEV-FC": {(0, 0, 1), (0, 0, 2)}}
+    seance = [_seance("a", "but3-dev-fc-td-ef", parcours="BUT3-DEV-FC")]
+    cout, debuts = _resoudre(seance, {"a": [3, 5, 7]}, preferences, pris)
+    assert debuts["a"] == 3
+    # Le jour de présence reste compté, la séance n'est plus « seule ».
+    assert cout == 40
+    cout, _ = _resoudre(seance, {"a": [5]}, preferences, pris)
+    assert cout == 40 + 2 * 100  # deux créneaux libres avant 17 h
+
+
 def test_la_mesure_compte_comme_les_penalites() -> None:
     seances = [_seance("td", "but1-td-ab"), _seance("tp", "but1-tp-a")]
     bilan = mesurer({"td": 0, "tp": 4}, seances, GROUPES)
@@ -170,3 +185,19 @@ def test_les_trous_du_bilan_sont_ceux_des_etudiants() -> None:
     seances = {p.session_id: _seance(p.session_id, p.group_ids[0]) for p in placements}
     assert compute_quality(placements, seances).total_gaps == 1
     assert compute_quality(placements, seances, GROUPES).total_gaps == 0
+
+
+def test_un_jour_partage_avec_l_autre_semestre_ne_s_ouvre_que_jusqu_au_plafond() -> None:
+    from cal_iut.calendar.academic import build_default_calendar_2026_2027
+    from cal_iut.solver.decomposed import _physical_slots_by_week
+
+    cal = build_default_calendar_2026_2027()
+    # Lundi : quatre créneaux de l'impair (9 h 30 à 17 h). Il en reste deux
+    # de libres, un seul sans dépasser cinq cours dans la journée.
+    impair = {(0, 0, k) for k in (1, 2, 3, 4)}
+    presence = {(0, d) for d in range(5)}
+    libre = _physical_slots_by_week("BUT3-DEV-FC", 1, cal, 1, set(), presence, True, impair)
+    plafonne = _physical_slots_by_week(
+        "BUT3-DEV-FC", 1, cal, 1, set(), presence, True, impair, plafond_jour_partage=5
+    )
+    assert (libre[0], plafonne[0]) == (26, 25)
