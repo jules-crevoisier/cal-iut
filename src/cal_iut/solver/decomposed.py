@@ -65,6 +65,7 @@ from cal_iut.models.entities import Group, SessionType, TeacherAvailability, Tea
 from cal_iut.models.session import SessionToPlace
 from cal_iut.models.timetable import DAYS_PER_WEEK, SLOTS_PER_DAY
 from cal_iut.solver.constraints import (
+    _valid_duration_starts,
     _week_parity,
     add_blocked_calendar_constraints,
     add_cohort_sequence_constraints,
@@ -81,6 +82,7 @@ from cal_iut.solver.constraints import (
     add_tp_au_meme_niveau_constraints,
     cohort_sequence_pairs,
     duo_episode_pairs,
+    duo_episode_pairs_by_room,
     paires_d_ordre_d_une_vue,
     paires_td_avant_tp_par_cohorte,
     sae_blocked_days_by_group,
@@ -555,6 +557,35 @@ class _CapaciteEnseignants:
             libres = self.ouverts("", w)
         libres = libres - self.fermeture(session, w)
         return frozenset(d * SLOTS_PER_DAY + k for d, k in libres)
+
+    def debuts(self, ensemble: list[SessionToPlace], w: int) -> frozenset[int]:
+        """Positions où des séances tenues AU MÊME INSTANT (un duo) peuvent
+        commencer cette semaine : toutes leurs positions communes, sur toute
+        leur durée, sans déborder sur la pause de midi ni sur le lendemain."""
+        communes: frozenset[int] | None = None
+        for s in ensemble:
+            positions = self.positions(s, w)
+            communes = positions if communes is None else communes & positions
+        if not communes:
+            return frozenset()
+        duree = max(max(1, s.duration_slots) for s in ensemble)
+        valides = _valid_duration_starts(duree)
+        return frozenset(
+            p for p in communes
+            if p % SLOTS_PER_DAY in valides and all(p + i in communes for i in range(duree))
+        )
+
+    @staticmethod
+    def blocs(debuts: frozenset[int] | set[int], duree: int) -> int:
+        """Combien de blocs de `duree` créneaux tiennent sans se chevaucher en
+        ne commençant qu'à ces positions (le plus tôt d'abord : optimal pour
+        des blocs de même longueur)."""
+        nombre, fin = 0, -1
+        for p in sorted(debuts):
+            if p > fin:
+                nombre += 1
+                fin = p + duree - 1
+        return nombre
 
     def ordre_possible(self, avant: SessionToPlace, apres: SessionToPlace, w: int) -> bool:
         """`avant` peut-elle précéder `apres` si les deux tombent la semaine `w` ?
@@ -1232,6 +1263,52 @@ def assign_weeks(
     if duos:
         for sid1, sid2 in duo_episode_pairs(sessions, duos):
             model.add(week_var[sid1] == week_var[sid2])
+
+        # -- Duos en salles dédiées : ce que la semaine peut contenir --
+        # Les épisodes d'une même paire de salles (le studio) se suivent sans
+        # se chevaucher, chacun au moment où ses deux enseignants et ses deux
+        # groupes sont libres. Un bloc de 3 h ne tient qu'une fois par
+        # demi-journée : deux enseignants présents du lundi au mercredi n'en
+        # font que six dans la semaine. Sans ce plafond la répartition en
+        # mettait sept, l'horaire de la semaine était impossible, et les
+        # coupes n'y changeaient rien (run réel du 02/12/2026, WR210 : la
+        # semaine du 22 mars prouvée impossible à chaque relance).
+        par_id = {s.id: s for s in sessions}
+        for salles, paires in duo_episode_pairs_by_room(sessions, duos).items():
+            if len(salles) != 2:
+                continue
+            episodes = [
+                (sid1, [par_id[sid1], par_id[sid2]])
+                for sid1, sid2 in paires
+                if sid1 in week_var and sid2 in week_var
+            ]
+            for w in range(weeks):
+                classes: dict[tuple[frozenset[int], int], list[str]] = defaultdict(list)
+                for sid, ensemble in episodes:
+                    duree = max(max(1, s.duration_slots) for s in ensemble)
+                    classes[(capacite_enseignants.debuts(ensemble, w), duree)].append(sid)
+
+                def _dans_la_semaine(ids: list[str], w: int = w) -> list[cp_model.IntVar]:
+                    indicateurs = []
+                    for sid in ids:
+                        ind = model.new_bool_var(f"duowk_{sid}_w{w}")
+                        model.add(week_var[sid] == w).only_enforce_if(ind)
+                        model.add(week_var[sid] != w).only_enforce_if(ind.Not())
+                        indicateurs.append(ind)
+                    return indicateurs
+
+                for (debuts, duree), ids in classes.items():
+                    plafond = capacite_enseignants.blocs(debuts, duree)
+                    if plafond < len(ids):
+                        model.add(sum(_dans_la_semaine(ids)) <= plafond)
+                if len(classes) > 1:
+                    tous = [sid for ids in classes.values() for sid in ids]
+                    plafond = capacite_enseignants.blocs(
+                        set().union(*(debuts for debuts, _ in classes)),
+                        min(duree for _, duree in classes),
+                    )
+                    if plafond < len(tous):
+                        model.add(sum(_dans_la_semaine(tous)) <= plafond)
 
     # -- Ordonnancement inter-matières (molle : moyenne par groupe brut ET
     #    chevauchement strict par cohorte réelle, cf. plus bas) --
