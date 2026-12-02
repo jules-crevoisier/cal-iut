@@ -134,15 +134,16 @@ export function construireSvg(options: OptionsImage): string {
     }
   }
 
-  // Une séance de 3h occupe DEUX créneaux : elle est dessinée une fois, sur
-  // toute sa hauteur — la découper en deux blocs identiques donnerait une
-  // image qui ment sur la durée.
-  for (const r of rows) {
+  // Une séance de 3h se montre comme à l'écran : DEUX blocs de 1h30 collés,
+  // un par créneau (signalement du 02/12/2026).
+  const cases = rows.flatMap((r) =>
+    Array.from({ length: Math.max(1, r.dur || 1) }, (_, k) => ({ ...r, s: r.s + k })),
+  );
+  for (const r of cases) {
     if (r.d < 0 || r.d > 4 || r.s < 0 || r.s > 5) continue;
-    const duree = Math.max(1, r.dur || 1);
     const x = MARGE + LARGEUR_HEURES + r.d * LARGEUR_JOUR;
     const y = hautGrille + HAUTEUR_JOURS + r.s * HAUTEUR_CRENEAU;
-    const h = HAUTEUR_CRENEAU * duree - 6;
+    const h = HAUTEUR_CRENEAU - 6;
     const { fond, barre } = couleursSeance(r, couleursParMatiere);
     const groupes = r.g.map((g) => payload.groupLabels[g] ?? g).join(", ");
 
@@ -150,7 +151,7 @@ export function construireSvg(options: OptionsImage): string {
       `<rect x="${x + 4}" y="${y + 3}" width="${LARGEUR_JOUR - 8}" height="${h}" rx="6" fill="${fond}"/>`,
       `<rect x="${x + 4}" y="${y + 3}" width="4" height="${h}" rx="2" fill="${barre}"/>`,
     );
-    const nom = couper(r.n || r.c, 30, duree > 1 ? 3 : 2);
+    const nom = couper(r.n || r.c, 30, 2);
     nom.forEach((ligne, i) => {
       parts.push(
         `<text x="${x + 16}" y="${y + 24 + i * 16}" font-size="12.5" font-weight="600" ` +
