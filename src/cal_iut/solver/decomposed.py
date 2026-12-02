@@ -87,6 +87,7 @@ from cal_iut.solver.constraints import (
     sae_blocked_days_by_parcours,
     seances_jumelles,
     td_par_parcours,
+    triplets_tp_au_meme_niveau,
 )
 from cal_iut.solver.objectives import (
     add_avoid_zone_penalties,
@@ -2656,6 +2657,12 @@ def _rebalance_failed_weeks(
     # `allowed_weeks_by_parcours` (FC) ci-dessus, côté FI cette fois.
     fi_max_week: int | None = None,
     fi_min_week: int = 1,
+    # Règle « groupes de TP au même niveau » (cf.
+    # `constraints.triplets_tp_au_meme_niveau`), par séance concernée. La
+    # répartition par semaine la garantit ; sans elle ici, un déplacement
+    # pouvait envoyer un TP de l'autre côté d'un TD que son jumeau n'a pas
+    # franchi (run réel du 02/12/2026 : 24 TD sur 296 touchés).
+    niveau_tp: dict[str, list[tuple[str, str, str]]] | None = None,
     eval_min_week: dict[str, int] | None = None,
     content_max_week: dict[str, int] | None = None,
     # cf. `_date_window_weeks_by_session` : sans cette borne, le rééquilibrage
@@ -2739,6 +2746,17 @@ def _rebalance_failed_weeks(
     def fits(session: SessionToPlace, target_w: int) -> bool:
         if target_w < min(fi_min_week, weeks - 1) and "FC" not in session.parcours:
             return False  # avant la première semaine de cours (cf. solver/premiere_semaine.py)
+        for tp_a, tp_b, td in (niveau_tp or {}).get(session.id, ()):
+            semaine = {
+                sid: target_w if sid == session.id else week_by_session.get(sid)
+                for sid in (tp_a, tp_b, td)
+            }
+            if None in semaine.values():
+                continue
+            cote_a = (semaine[tp_a] > semaine[td]) - (semaine[tp_a] < semaine[td])
+            cote_b = (semaine[tp_b] > semaine[td]) - (semaine[tp_b] < semaine[td])
+            if cote_a != cote_b:
+                return False  # un TP passerait d'un côté du TD sans son jumeau
         if fc_min_week is not None and "FC" in session.parcours:
             min_w = fc_min_week.get(session.parcours)
             if min_w is not None and target_w < min_w:
@@ -3140,6 +3158,16 @@ def _tag_scheduled_sae(
     return replace_metadata(session, solver_scheduled_sae=True)
 
 
+def _journal(depart: float, message: str) -> None:
+    """Une ligne de suivi du calcul sur la sortie d'erreur : étapes, semaines
+    sans solution, déplacements. Sans elle, un run lent ou dégradé ne dit pas
+    pourquoi (run réel du 02/12/2026 : 1 140 s au lieu de 340, aucune trace).
+    Aucune donnée d'enseignant : des numéros de semaine et des comptes."""
+    import sys
+
+    print(f"[calcul {time.monotonic() - depart:5.0f} s] {message}", file=sys.stderr, flush=True)
+
+
 def replace_metadata(session: SessionToPlace, **extra: object) -> SessionToPlace:
     return session.model_copy(update={"metadata": {**session.metadata, **extra}})
 
@@ -3385,6 +3413,7 @@ def solve_decomposed(
 
     stage2_fi_cap = max(1, fi_cap_slots - stage2_cap_margin)
     stage2_fc_cap = max(1, fc_cap_slots - stage2_cap_margin)
+    depart = time.monotonic()
     week_result = assign_weeks(
         unlocked,
         groups,
@@ -3409,6 +3438,7 @@ def solve_decomposed(
         physical_margin=physical_margin,
         spread_weight=spread_weight,
     )
+    _journal(depart, f"répartition par semaine : {week_result.status}, {len(unlocked)} séances")
     if week_result.status not in ("OPTIMAL", "FEASIBLE"):
         return SolverResult(status=f"WEEK_ASSIGNMENT_{week_result.status}")
 
@@ -3552,6 +3582,17 @@ def solve_decomposed(
             elif w not in failed_weeks:
                 failed_weeks.append(w)
 
+        sans_solution = [
+            f"{w} ({statut}, {len(sessions_by_week.get(w, ()))} séances)"
+            for w, statut, _ in results
+            if statut not in ("OPTIMAL", "FEASIBLE", "NO_SESSIONS")
+        ]
+        _journal(
+            depart,
+            f"horaires de {len(ordered)} semaine(s), {len(ordered) - len(sans_solution)} avec solution"
+            + (f" ; sans solution : semaine {', semaine '.join(sans_solution)}" if sans_solution else ""),
+        )
+
     _solve_weeks(sorted(sessions_by_week))
 
     # ------------------------------------------------------------------
@@ -3616,6 +3657,7 @@ def solve_decomposed(
         if not nouvelles:
             break  # aucune semaine prouvée : les coupes n'ont rien à apprendre
         coupes.extend(nouvelles)
+        _journal(depart, f"tour {tour + 1} : {len(nouvelles)} coupe(s), nouvelle répartition par semaine")
 
         relance = assign_weeks(
             unlocked, groups, weeks,
@@ -3708,6 +3750,10 @@ def solve_decomposed(
     if failed_weeks and groups:
         cohorts = build_student_cohorts(groups)
         group_by_id = {g.id: g for g in groups}
+        niveau_tp: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+        for triplet in triplets_tp_au_meme_niveau(unlocked, groups):
+            for sid in triplet:
+                niveau_tp[sid].append(triplet)
 
         # cf. docstring de `_rebalance_failed_weeks` : mêmes calendriers de
         # présence FC que la contrainte dure de l'étage 2 ci-dessus, pour
@@ -3779,11 +3825,17 @@ def solve_decomposed(
                 physical_by_parcours=physical_by_parcours,
                 fc_min_week=fc_min_week,
                 fi_max_week=fi_max_week, fi_min_week=fi_min_week,
+                niveau_tp=niveau_tp,
                 eval_min_week=eval_min_week,
                 content_max_week=content_max_week,
                 date_window_weeks=date_window_weeks,
                 cap_exceptions=cap_exceptions,
                 capacite_enseignants=capacite_enseignants,
+            )
+            _journal(
+                depart,
+                f"rééquilibrage {round_idx + 1} : semaines en échec {sorted(failed_weeks)}, "
+                f"semaines touchées {sorted(touched)}",
             )
             if not touched:
                 break
@@ -3829,6 +3881,7 @@ def solve_decomposed(
             if last_resort_seconds is not None
             else max(week_detail_time_limit * 3, 300.0)
         )
+        _journal(depart, f"dernier recours : semaines {sorted(failed_weeks)}, {last_resort_budget:.0f} s chacune")
         for w in sorted(failed_weeks):
             _solve_weeks([w], seed_bump=900_000, long_budget=last_resort_budget, sequential=True)
 
@@ -3863,6 +3916,7 @@ def solve_decomposed(
             physical_by_parcours=physical_by_parcours,
             fc_min_week=fc_min_week,
             fi_max_week=fi_max_week, fi_min_week=fi_min_week,
+            niveau_tp=niveau_tp,
             cap_exceptions=cap_exceptions,
             capacite_enseignants=capacite_enseignants,
             # Les fenêtres de dates restent, elles, TOUJOURS respectées : ce
