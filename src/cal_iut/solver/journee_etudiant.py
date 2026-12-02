@@ -4,7 +4,8 @@ Demande du 02/12/2026 : « condenser les cours sur les jours de la semaine
 pour qu'il y ait le moins de trous possible, privilégier les élèves, pas les
 enseignants », « pas un 8 h et un 18 h 30 », éviter le lundi 8 h et le
 vendredi après-midi, des journées de 5 créneaux au plus pour les alternants
-et les troisièmes années, 6 permis aux autres quand il le faut.
+et les troisièmes années, 6 permis aux autres quand il le faut, et une
+journée de 8 h à 18 h 30 seulement si nécessaire.
 
 Tout se compte par COHORTE d'étudiants (ce qu'un élève d'un groupe de TP
 suit : la promo, son TD, son TP), jamais par groupe : un trou entre un TD et
@@ -51,6 +52,8 @@ class Preferences:
     lundi_8h: int = 20
     # Un créneau de cours le vendredi après-midi.
     vendredi_apres_midi: int = 15
+    # Une journée qui commence à 8 h ET finit à 18 h 30.
+    journee_8h_18h30: int = 60
     # Créneaux de cours par jour au-delà desquels chaque créneau coûte
     # `depassement` : alternants et troisièmes années, puis les autres.
     plafond_alternants_but3: int = 5
@@ -65,7 +68,7 @@ class Preferences:
     def actives(self) -> bool:
         return any((
             self.trou, self.jour_de_presence, self.seance_seule, self.lundi_8h,
-            self.vendredi_apres_midi, self.depassement,
+            self.vendredi_apres_midi, self.depassement, self.journee_8h_18h30,
         ))
 
 
@@ -208,6 +211,11 @@ def add_journee_etudiant_penalties(
                     if o is not None:
                         penalites.append(o * preferences.vendredi_apres_midi)
 
+            if preferences.journee_8h_18h30 and pris[0] is not None and pris[-1] is not None:
+                longue = model.new_bool_var(f"longue_{nom}_{j}")
+                model.add(longue >= pris[0] + pris[-1] - 1)
+                penalites.append(longue * preferences.journee_8h_18h30)
+
             if preferences.depassement and len(presents) > plafond:
                 trop = model.new_int_var(0, len(presents) - plafond, f"trop_{nom}_{j}")
                 model.add(trop >= creneaux - plafond)
@@ -282,7 +290,7 @@ def mesurer(
     les cohortes."""
     par_semaine = DAYS_PER_WEEK * SLOTS_PER_DAY
     bilan = {"trous": 0, "jours_de_presence": 0, "seances_seules": 0, "lundis_8h": 0,
-             "creneaux_vendredi_apres_midi": 0, "creneaux": 0}
+             "creneaux_vendredi_apres_midi": 0, "journees_8h_18h30": 0, "creneaux": 0}
     for _, _, siennes in cohortes_de_la_semaine([s for s in sessions if s.id in placements], groups):
         occupes: dict[int, set[int]] = {}
         for s in siennes:
@@ -296,6 +304,7 @@ def mesurer(
             bilan["seances_seules"] += len(creneaux) == 1
             bilan["trous"] += max(creneaux) - min(creneaux) + 1 - len(creneaux)
             bilan["lundis_8h"] += jour_de_semaine == 0 and 0 in creneaux
+            bilan["journees_8h_18h30"] += 0 in creneaux and SLOTS_PER_DAY - 1 in creneaux
             if jour_de_semaine == DAYS_PER_WEEK - 1:
                 bilan["creneaux_vendredi_apres_midi"] += sum(k >= PREMIER_CRENEAU_APRES_MIDI for k in creneaux)
     return bilan

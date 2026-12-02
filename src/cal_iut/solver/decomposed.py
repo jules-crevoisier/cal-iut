@@ -1952,7 +1952,12 @@ def assign_weeks(
             for rang, cle in enumerate(sorted({(s.course_code, s.semestre) for s in sessions}))
         }
 
-        def semaine_visee(parcours: str, position: int, total: int, phase: float = 0.5) -> int:
+        fenetres = _fenetres_des_modules(sessions)
+
+        def semaine_visee(
+            parcours: str, position: int, total: int, phase: float = 0.5,
+            fenetre: tuple[float, float] = (0.0, 1.0),
+        ) -> int:
             if not total or not max_week:
                 return 0
             cumul = cumul_par_parcours.get(parcours)
@@ -1976,7 +1981,8 @@ def assign_weeks(
                 cumul_par_parcours[parcours] = cumul
             if not cumul[-1]:
                 return min(int((position + phase) * max_week / total), max_week)
-            seuil = (position + phase) * cumul[-1] / total
+            part = fenetre[0] + (position + phase) / total * (fenetre[1] - fenetre[0])
+            seuil = part * cumul[-1]
             return next((w for w, c in enumerate(cumul) if c > seuil), max_week)
         buckets: dict[tuple[str, str, str], list[SessionToPlace]] = defaultdict(list)
         for s in sessions:
@@ -1994,7 +2000,8 @@ def assign_weeks(
                 else:
                     position, total = index, n
                 target = semaine_visee(
-                    s.parcours, position, total, decalage[(s.course_code, s.semestre)]
+                    s.parcours, position, total, decalage[(s.course_code, s.semestre)],
+                    fenetres.get((s.course_code, s.semestre, s.parcours), (0.0, 1.0)),
                 )
                 if not depart and s.id not in amorces:
                     amorces.add(s.id)
@@ -2111,6 +2118,59 @@ def _objectif_par_famille(solver: cp_model.CpSolver, termes: list) -> dict[str, 
             nom = re.search(r"[A-Za-zé]+", str(terme))
             familles[nom.group(0) if nom else "?"] += valeur
     return dict(familles.most_common())
+
+
+def _fenetres_des_modules(
+    sessions: list[SessionToPlace],
+) -> dict[tuple[str, str, str], tuple[float, float]]:
+    """La part du semestre que vise chaque module `(code, semestre, parcours)`
+    tenu par une relation « avant » ou « après » un autre.
+
+    Un module qui doit être fini avant qu'un autre commence vise le début du
+    semestre, l'autre la fin, chacun en proportion de ses séances et de celles
+    de la plus longue chaîne qui le précède ou le suit. Sans cela les deux
+    visaient tout le semestre : le lissage par module demandait exactement
+    l'entrelacement que la relation d'ordre pénalise.
+    """
+    poids: Counter[tuple[str, str, str]] = Counter()
+    for s in sessions:
+        poids[(s.course_code, s.semestre, s.parcours)] += 1
+    suivants: dict[tuple, set[tuple]] = defaultdict(set)
+    precedents: dict[tuple, set[tuple]] = defaultdict(set)
+    for s in sessions:
+        for raw in s.metadata.get("ordonnancement") or []:
+            position = str(raw.get("position", ""))
+            cible = (str(raw.get("target_course_code", "")), str(raw.get("semestre", s.semestre)), s.parcours)
+            source = (s.course_code, cible[1], s.parcours)
+            if position not in ("before", "after") or cible not in poids or source not in poids or cible == source:
+                continue
+            premier, second = (source, cible) if position == "before" else (cible, source)
+            suivants[premier].add(second)
+            precedents[second].add(premier)
+
+    def chaine(module: tuple, voisins: dict[tuple, set[tuple]], vus: dict[tuple, int], pile: set[tuple]) -> int:
+        """Séances de la plus longue chaîne de ce côté du module."""
+        if module in vus:
+            return vus[module]
+        if module in pile:  # relations en boucle : on ne tourne pas en rond
+            return 0
+        pile.add(module)
+        longueur = max(
+            (poids[v] + chaine(v, voisins, vus, pile) for v in voisins.get(module, ())), default=0
+        )
+        pile.discard(module)
+        vus[module] = longueur
+        return longueur
+
+    avant: dict[tuple, int] = {}
+    apres: dict[tuple, int] = {}
+    fenetres: dict[tuple[str, str, str], tuple[float, float]] = {}
+    for module in set(suivants) | set(precedents):
+        a = chaine(module, precedents, avant, set())
+        b = chaine(module, suivants, apres, set())
+        total = a + poids[module] + b
+        fenetres[module] = (a / total, (a + poids[module]) / total)
+    return fenetres
 
 
 @dataclass(frozen=True)

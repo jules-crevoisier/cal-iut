@@ -60,3 +60,33 @@ def test_une_semaine_a_moitie_fermee_recoit_moins():
 def test_deux_modules_de_meme_longueur_ne_visent_pas_les_memes_semaines():
     charges = _par_semaine(_module("WR901", 4) + _module("WR902", 4))
     assert max(charges) == 1
+
+
+def test_un_module_a_finir_avant_un_autre_vise_le_debut_du_semestre():
+    from cal_iut.solver.decomposed import _fenetres_des_modules
+
+    premier = _module("WR901", 4)
+    second = _module("WR902", 4)
+    for s in premier:
+        s.metadata["ordonnancement"] = [{"position": "before", "target_course_code": "WR902"}]
+    fenetres = _fenetres_des_modules(premier + second)
+    assert fenetres[("WR901", "S1", "BUT1")] == (0.0, 0.5)
+    assert fenetres[("WR902", "S1", "BUT1")] == (0.5, 1.0)
+
+    resultat = assign_weeks(
+        premier + second, GROUPES, SEMAINES, calendar=CAL, week_offset=1, fi_min_week=0,
+        spread_weight=8, strict_ordonnancement_weight=0, ordonnancement_weight=0,
+        time_limit_seconds=20, num_workers=4,
+    )
+    semaines = resultat.week_by_session
+    assert max(semaines[s.id] for s in premier) < min(semaines[s.id] for s in second)
+
+
+def test_des_relations_en_boucle_ne_bloquent_pas():
+    from cal_iut.solver.decomposed import _fenetres_des_modules
+
+    a, b = _module("WR901", 2), _module("WR902", 2)
+    a[0].metadata["ordonnancement"] = [{"position": "before", "target_course_code": "WR902"}]
+    b[0].metadata["ordonnancement"] = [{"position": "before", "target_course_code": "WR901"}]
+    fenetres = _fenetres_des_modules(a + b)
+    assert all(0.0 <= debut < fin <= 1.0 for debut, fin in fenetres.values())

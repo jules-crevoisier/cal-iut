@@ -29,7 +29,8 @@ from cal_iut.solver.journee_etudiant import (
 ROOT = Path(__file__).resolve().parents[1]
 GROUPES = load_groups(ROOT / "data" / "config")
 RIEN = Preferences(
-    trou=0, jour_de_presence=0, seance_seule=0, lundi_8h=0, vendredi_apres_midi=0, depassement=0
+    trou=0, jour_de_presence=0, seance_seule=0, lundi_8h=0, vendredi_apres_midi=0, depassement=0,
+    journee_8h_18h30=0,
 )
 
 
@@ -110,6 +111,15 @@ def test_la_sixieme_seance_de_la_journee_coute_aux_alternants_et_aux_but3() -> N
     but1 = [_seance(str(i)) for i in range(6)]
     cout, _ = _resoudre(but1, lundi, preferences)
     assert cout == 0
+
+
+def test_une_journee_de_8h_a_18h30_est_evitee() -> None:
+    preferences = replace(RIEN, journee_8h_18h30=60)
+    seances = [_seance("a"), _seance("b")]
+    cout, debuts = _resoudre(seances, {"a": [6], "b": [11, 10]}, preferences)
+    assert (cout, debuts["b"]) == (0, 10)
+    cout, _ = _resoudre(seances, {"a": [6], "b": [11]}, preferences)
+    assert cout == 60
 
 
 def test_la_mesure_compte_comme_les_penalites() -> None:
