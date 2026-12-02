@@ -293,6 +293,17 @@ def dates_des_sae(groupe: str) -> dict:
     return {"semestre_group": groupe, "verrouille": _semestre_verrouille(groupe), "sae": _sae_du_groupe(groupe)}
 
 
+def _disponibilites_a_jour() -> None:
+    """Un enseignant est tenu pour pris les journées des SAE qu'il encadre :
+    ces journées sont calculées une fois au démarrage. Quand les dates d'une
+    SAE changent ici, on les recalcule, sinon la relecture d'un brouillon
+    signale à tort des cours « sur une date déclarée » (02/12/2026 : 111
+    fausses alertes après le déplacement de WS202, WS203 et WSA666)."""
+    from cal_iut.api.reglages_routes import _appliquer_en_direct
+
+    _appliquer_en_direct(disponibilites=True)
+
+
 @router.put("/sae/{groupe}/{code}")
 def saisir_les_dates_d_une_sae(groupe: str, code: str, body: DatesSaeRequest, request: Request) -> dict:
     """Remplace les journées saisies à l'écran pour cette SAE. Refusé si le
@@ -325,6 +336,7 @@ def saisir_les_dates_d_une_sae(groupe: str, code: str, body: DatesSaeRequest, re
         reglages.definir_dates_sae(taches.RACINE / "data" / "config", code, body.dates, par)
     except reglages.ReglageInvalide as exc:
         raise HTTPException(422, str(exc)) from exc
+    _disponibilites_a_jour()
     return dates_des_sae(groupe)
 
 
@@ -351,6 +363,7 @@ def confier_une_sae_au_calcul(groupe: str, code: str, body: PlacementSaeRequest,
         )
     except reglages.ReglageInvalide as exc:
         raise HTTPException(422, str(exc)) from exc
+    _disponibilites_a_jour()
     return dates_des_sae(groupe)
 
 
@@ -375,6 +388,7 @@ def ajouter_une_phase_de_sae(groupe: str, code: str, body: PhaseSaeRequest, requ
         )
     except reglages.ReglageInvalide as exc:
         raise HTTPException(422, str(exc)) from exc
+    _disponibilites_a_jour()
     return dates_des_sae(groupe)
 
 
@@ -386,6 +400,7 @@ def retirer_une_phase_de_sae(groupe: str, code: str, identifiant: str) -> dict:
     if not any(p["id"] == identifiant for p in _sae(groupe, code)["phases"]):
         raise HTTPException(404, "Cette période n'existe pas pour cette SAE.")
     reglages.retirer_phase_sae(taches.RACINE / "data" / "config", identifiant)
+    _disponibilites_a_jour()
     return dates_des_sae(groupe)
 
 

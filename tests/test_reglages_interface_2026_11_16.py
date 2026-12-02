@@ -272,6 +272,22 @@ def test_saisir_les_dates_d_une_sae_depuis_l_ecran_nouveau_semestre(admin, gener
     ws201 = next(s for s in reponse.json()["sae"] if s["code"] == "WS201")
     assert ws201["dates_saisies"] == ["2027-03-08", "2027-03-09"]
 
+    # Les enseignants de la SAE sont aussitôt tenus pour pris ces journées,
+    # sans redémarrage (sinon la relecture signale de fausses alertes).
+    from cal_iut.api import state as etats
+
+    encadrants = {e["code"] for e in ws201["enseignants"]}
+
+    def journees_prises() -> set[str]:
+        return {
+            str(d)
+            for t in etats.etat_principal().teacher_availability
+            if t.teacher_code in encadrants
+            for d in (t.metadata or {}).get("forbidden_dates", [])
+        }
+
+    assert {"2027-03-08", "2027-03-09"} <= journees_prises()
+
     # Un samedi, une date illisible, une SAE d'un autre semestre : refusés, rien n'est écrit.
     assert admin.put("/generations/sae/even/WS201", json={"dates": ["2027-03-13"]}).status_code == 422
     assert admin.put("/generations/sae/even/WS201", json={"dates": ["bientôt"]}).status_code == 422
@@ -281,6 +297,7 @@ def test_saisir_les_dates_d_une_sae_depuis_l_ecran_nouveau_semestre(admin, gener
 
     assert admin.put("/generations/sae/even/WS201", json={"dates": []}).status_code == 200
     assert reglages.dates_sae(CONFIG) == {}
+    assert not {"2027-03-08", "2027-03-09"} & journees_prises()
 
 
 def test_les_dates_sae_d_un_semestre_en_service_ne_se_modifient_pas(admin, generations_isolees, monkeypatch):
