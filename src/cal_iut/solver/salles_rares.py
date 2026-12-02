@@ -77,7 +77,7 @@ def construire(sessions, rooms, rules, reserved: dict[str, set[int]] | None = No
     Les salles de repli de la règle ne comptent pas : elles ne sont justement
     pas la salle voulue.
     """
-    from cal_iut.solver.rooms import _auto_eligible, _find_matching_rule
+    from cal_iut.solver.rooms import _find_matching_rule, salles_voulues
 
     exigences: dict[str, str] = {}
     ensembles: dict[str, tuple[str, ...]] = {}
@@ -88,11 +88,10 @@ def construire(sessions, rooms, rules, reserved: dict[str, set[int]] | None = No
         if cle_memo not in memo:
             regle = _find_matching_rule(rules, seance.course_code, type_seance, bool(seance.is_eval))
             cle = None
-            if regle is not None and regle.preferred_room_types:
+            if regle is not None and (regle.preferred_room_types or regle.preferred_room_ids):
+                par_id = {salle.id: salle for salle in rooms}
                 voulues = sorted(
-                    salle.id
-                    for salle in _auto_eligible(rooms, regle)
-                    if salle.room_type in regle.preferred_room_types and not _fantome(salle)
+                    i for i in salles_voulues(rooms, regle) if not _fantome(par_id[i])
                 )
                 if 1 <= len(voulues) <= SALLES_MAX:
                     cle = "+".join(voulues)
@@ -128,20 +127,42 @@ def add_rare_room_penalties(
         if cle is not None and cle in libres and seance.id in session_starts:
             par_cle.setdefault(cle, []).append(seance)
 
+    # « La séance commence ici » : un booléen par séance et par créneau,
+    # partagé par tous les ensembles de salles qui la comptent.
+    ici_de: dict[str, dict[int, object]] = {}
+
+    def _ici(seance) -> dict[int, object]:
+        connus = ici_de.get(seance.id)
+        if connus is None:
+            debut = session_starts[seance.id]
+            connus = {}
+            for t0 in range(SLOTS_PER_WEEK):
+                ici = model.new_bool_var(f"rare_{seance.id}_{t0}")
+                model.add(debut == t0).only_enforce_if(ici)
+                model.add(debut != t0).only_enforce_if(ici.Not())
+                connus[t0] = ici
+            ici_de[seance.id] = connus
+        return connus
+
     penalites: list = []
-    for cle, seances in sorted(par_cle.items()):
+    for cle in sorted(par_cle):
         libre = libres[cle]
+        # Un ensemble de salles reçoit aussi les séances qui n'en veulent
+        # qu'une partie : avec « H.103 » pour l'anglais et « H.005 + H.103 »
+        # pour un autre TP, un créneau tient deux séances en tout, pas deux
+        # de la seconde plus une de la première.
+        siennes = set(cle.split("+"))
+        seances = [
+            s for autre, liste in sorted(par_cle.items())
+            if set(autre.split("+")) <= siennes for s in liste
+        ]
         # Rien à surveiller si même toutes les séances ensemble tiennent.
         if len(seances) <= min(libre):
             continue
         occupation: dict[int, list] = {}
         for seance in seances:
             duree = max(1, int(getattr(seance, "duration_slots", 1) or 1))
-            debut = session_starts[seance.id]
-            for t0 in range(SLOTS_PER_WEEK):
-                ici = model.new_bool_var(f"rare_{cle}_{seance.id}_{t0}")
-                model.add(debut == t0).only_enforce_if(ici)
-                model.add(debut != t0).only_enforce_if(ici.Not())
+            for t0, ici in _ici(seance).items():
                 for t in range(t0, min(SLOTS_PER_WEEK, t0 + duree)):
                     occupation.setdefault(t, []).append(ici)
         for t, presentes in sorted(occupation.items()):
@@ -159,12 +180,16 @@ def depassements(placements, sallesrares: SallesRares, durees: dict[str, int] | 
     durees = durees or {}
     charge: dict[tuple[str, int], list[str]] = {}
     for p in placements:
-        cle = sallesrares.exigences.get(p.session_id)
-        if cle is None:
+        sienne = sallesrares.exigences.get(p.session_id)
+        if sienne is None:
             continue
         base = p.week * SLOTS_PER_WEEK + p.day * SLOTS_PER_DAY + p.slot
-        for t in range(base, base + max(1, durees.get(p.session_id, 1))):
-            charge.setdefault((cle, t), []).append(p.session_id)
+        # Comptée aussi dans les ensembles plus larges qui contiennent le sien
+        # (cf. `add_rare_room_penalties`).
+        for cle, salles in sallesrares.salles.items():
+            if set(sallesrares.salles[sienne]) <= set(salles):
+                for t in range(base, base + max(1, durees.get(p.session_id, 1))):
+                    charge.setdefault((cle, t), []).append(p.session_id)
     sortie = []
     for (cle, t), seances in sorted(charge.items()):
         libres = sum(1 for salle in sallesrares.salles[cle] if t not in sallesrares.prises.get(salle, ()))

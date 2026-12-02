@@ -275,6 +275,10 @@ rooms:
 # `Room.placement_auto` plus haut). Exemple : une règle dédiée au module de
 # VMA pourrait porter `preferred_room_ids: [bu]` pour continuer à lui
 # affecter la BU même si celle-ci est sortie du placement automatique général.
+# Ce sont aussi les salles VOULUES par la règle, dans l'ordre (02/12/2026) :
+# elles passent avant `preferred_room_types`, et le calcul des horaires admet
+# sur un créneau autant de ces séances qu'il y a de salles nommées libres
+# (cf. `solver/rooms.py::salles_voulues`, `solver/salles_rares.py`).
 room_assignment_rules:
   # -- Défauts génériques --
   - session_types: [CM]
@@ -385,6 +389,16 @@ room_assignment_rules:
     session_types: [TP]
     preferred_room_types: [tp_anglais]
     fallback_room_types: [tp_standard]
+  # WR207 (S2) : H.103 d'abord, H.005 sinon (accord de Jules Crevoisier,
+  # 02/12/2026). Au printemps, H.103 reçoit aussi les 16 TP d'anglais de
+  # WR201 : 24 TP des BUT1 dans une seule salle la même semaine ne laissaient
+  # presque aucun choix d'horaire (un TP à 17 h après deux créneaux vides
+  # plutôt qu'à 8 h où la salle était prise). WR107 (S1) garde H.103 seule.
+  - course_code_patterns: ["WR207"]
+    session_types: [TP]
+    preferred_room_types: [tp_anglais]
+    fallback_room_types: [tp_standard]
+    preferred_room_ids: [h103, h005]
 
   # -- WR108/WR109 (Production graphique / Culture artistique) : H.009 priorité,
   #    repli H.006 --

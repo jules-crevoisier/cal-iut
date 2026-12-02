@@ -22,6 +22,14 @@ class RoomAssignmentRule:
     # même pouvoir la lui affecter pour SON module (« explicite bat le
     # drapeau »). Vide = aucune exception, comportement inchangé. Cf.
     # `_auto_eligible`.
+    #
+    # Depuis le 02/12/2026 ce sont aussi les salles VOULUES par la règle, dans
+    # l'ordre : elles passent avant `preferred_room_types` à l'attribution
+    # (`_room_priority`), et ce sont elles que le calcul des horaires compte
+    # comme salles de la séance (`solver/salles_rares.py`). Une règle peut
+    # ainsi dire « H.103, sinon H.005 » sans ouvrir toutes les salles du type
+    # de H.005 (TP de WR207 : 24 TP des BUT1 dans la seule H.103 la même
+    # semaine laissaient des trous aux étudiants).
     preferred_room_ids: list[str] = field(default_factory=list)
 
 
@@ -64,6 +72,22 @@ def _auto_eligible(rooms: list[Room], rule: RoomAssignmentRule | None) -> list[R
     """
     explicites = set(rule.preferred_room_ids) if rule and rule.preferred_room_ids else set()
     return [r for r in rooms if r.placement_auto or r.id in explicites]
+
+
+def salles_voulues(rooms: list[Room], rule: RoomAssignmentRule | None) -> list[str]:
+    """Les salles que la règle veut pour sa séance, avant tout repli : celles
+    qu'elle nomme (`preferred_room_ids`, dans l'ordre), sinon toutes celles de
+    ses types préférés. SOURCE UNIQUE pour l'attribution et pour le calcul des
+    horaires (`solver/salles_rares.py`) : ce que l'un compte comme « sa
+    salle », l'autre la lui donne."""
+    if rule is None:
+        return []
+    if rule.preferred_room_ids:
+        connues = {r.id for r in rooms}
+        return [i for i in rule.preferred_room_ids if i in connues]
+    return sorted(
+        r.id for r in _auto_eligible(rooms, rule) if r.room_type in rule.preferred_room_types
+    )
 
 
 def _time_index(placement: PlacedSession) -> int:
@@ -122,7 +146,11 @@ def _room_priority(
     room: Room,
     preferred: list[RoomType],
     fallback: list[RoomType],
+    nommees: list[str] | None = None,
 ) -> int:
+    # Les salles nommées par la règle d'abord, dans l'ordre où elle les cite.
+    if nommees and room.id in nommees:
+        return nommees.index(room.id) - len(nommees)
     if room.room_type in preferred:
         return preferred.index(room.room_type)
     if room.room_type in fallback:
@@ -409,7 +437,38 @@ def assign_rooms(
         run_slots[run_id] = slots
     run_room: dict[int, Room] = {}
 
-    for placement in sorted_placements:
+    # Une séance dont la règle nomme PLUSIEURS salles (« H.103, sinon H.005 »)
+    # choisit avant les autres, en laissant la première à qui n'a qu'elle :
+    # `sans_autre_choix[salle]` = créneaux où une séance ne veut que cette
+    # salle. Sans cela, traitée dans l'ordre des horaires, elle prenait H.103
+    # à la séance d'anglais du même créneau, qui partait en salle ordinaire ;
+    # traitée après tout le monde, elle trouvait sa seconde salle déjà prise
+    # par une séance qui pouvait aller ailleurs. Le calcul des horaires
+    # compte de la même façon (`salles_rares.add_rare_room_penalties`).
+    regle_de: dict[str, RoomAssignmentRule | None] = {}
+    sans_autre_choix: dict[str, set[int]] = defaultdict(set)
+    for p in sorted_placements:
+        s = sessions_by_id.get(p.session_id)
+        type_s = getattr(s, "session_type", None)
+        regle = _find_matching_rule(
+            rules, p.course_code, type_s.value if type_s else "TP", bool(getattr(s, "is_eval", False))
+        )
+        regle_de[p.session_id] = regle
+        voulues = salles_voulues(rooms, regle)
+        if len(voulues) == 1:
+            sans_autre_choix[voulues[0]].update(
+                _occupied_indices(p, max(1, getattr(s, "duration_slots", 1)))
+            )
+
+    def _a_plusieurs_salles_nommees(p: PlacedSession) -> bool:
+        regle = regle_de.get(p.session_id)
+        return regle is not None and len(regle.preferred_room_ids) > 1
+
+    ordre = [p for p in sorted_placements if _a_plusieurs_salles_nommees(p)] + [
+        p for p in sorted_placements if not _a_plusieurs_salles_nommees(p)
+    ]
+
+    for placement in ordre:
         session = sessions_by_id.get(placement.session_id)
         session_type = getattr(session, "session_type", None)
         st_value = session_type.value if session_type else "TP"
@@ -449,6 +508,7 @@ def assign_rooms(
         # Salles éligibles à CE choix automatique (exclut `placement_auto=
         # False`, sauf nommage explicite par la règle) — cf. `_auto_eligible`.
         auto_rooms = _auto_eligible(rooms, rule)
+        nommees = rule.preferred_room_ids if rule else []
 
         occupied = _occupied_indices(placement, duration)
 
@@ -514,7 +574,15 @@ def assign_rooms(
                     and _libre(r.id, window, course_code)
                     and not (reserve_amphi and r.room_type == RoomType.AMPHI)
                 ],
-                key=lambda r: (_room_priority(r, preferred, fallback), r.capacity),
+                key=lambda r: (
+                    # Une salle nommée qu'une autre séance est seule à vouloir
+                    # sur ce créneau passe après les autres salles nommées, et
+                    # avant tout repli.
+                    -0.5
+                    if len(nommees) > 1 and r.id in nommees and not sans_autre_choix[r.id].isdisjoint(window)
+                    else _room_priority(r, preferred, fallback, nommees),
+                    r.capacity,
+                ),
             )
             if fitting:
                 return fitting
@@ -548,7 +616,7 @@ def assign_rooms(
                 return []
             return sorted(
                 [r for r in auto_rooms if _libre(r.id, window, course_code)],
-                key=lambda r: (-r.capacity, _room_priority(r, preferred, fallback)),
+                key=lambda r: (-r.capacity, _room_priority(r, preferred, fallback, nommees)),
             )
 
         candidates = _pick(span)
@@ -686,6 +754,7 @@ def find_room_for_slot(
     # partir d'ici, c'est un VRAI choix automatique : exclut `placement_auto
     # =False`, sauf nommage explicite par la règle — cf. `_auto_eligible`.
     auto_rooms = _auto_eligible(rooms, rule)
+    nommees = rule.preferred_room_ids if rule else []
 
     for voisine_id in voisines or []:
         voisine = next((r for r in rooms if r.id == voisine_id), None)
@@ -705,12 +774,12 @@ def find_room_for_slot(
             and _is_free(room_schedule, conflicts, r.id, occupied_target)
             and not (reserve_amphi and r.room_type == RoomType.AMPHI)
         ],
-        key=lambda r: _room_priority(r, preferred, fallback),
+        key=lambda r: _room_priority(r, preferred, fallback, nommees),
     )
     if not candidates and not capacite_stricte:
         candidates = sorted(
             [r for r in auto_rooms if _is_free(room_schedule, conflicts, r.id, occupied_target)],
-            key=lambda r: (-r.capacity, _room_priority(r, preferred, fallback)),
+            key=lambda r: (-r.capacity, _room_priority(r, preferred, fallback, nommees)),
         )
     return candidates[0] if candidates else None
 
