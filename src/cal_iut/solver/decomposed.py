@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ortools.sat.python import cp_model
 
@@ -106,6 +107,9 @@ from cal_iut.solver.objectives import (
     add_teacher_monthly_clustering_penalties,
 )
 from cal_iut.solver.resources import add_student_and_teacher_no_overlap, build_student_cohorts
+
+if TYPE_CHECKING:
+    from cal_iut.solver.journee_etudiant import Preferences
 
 SLOTS_PER_WEEK = DAYS_PER_WEEK * SLOTS_PER_DAY
 
