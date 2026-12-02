@@ -221,7 +221,9 @@ def _sae_du_groupe(groupe: str) -> list[dict]:
             "code": code,
             "nom": str(entree.get("nom_matiere") or ""),
             "semestre": semestre,
-            "parcours": str(entree.get("parcours_source") or ""),
+            # La maquette en vigueur d'abord : le fichier de l'établissement
+            # rattachait encore WSA610C aux BUT2 après sa correction.
+            "parcours": modules.get(code, {}).get("parcours") or str(entree.get("parcours_source") or ""),
             "seances": seances,
             "dates_officielles": officielles,
             "dates_saisies": saisies.get(code.upper(), []),
@@ -233,6 +235,35 @@ def _sae_du_groupe(groupe: str) -> list[dict]:
             ],
             "phases": [
                 {**p, "nom": next((e["nom"] for e in modules.get(code, {}).get("enseignants", [])
+                                   if e["code"] == p["teacher_code"]), p["teacher_code"])}
+                for p in phases.get(code.upper(), [])
+            ],
+        })
+    # Une SAE arrivée dans la maquette après le fichier de l'établissement
+    # (WSA610D, MMI Prévi du 02/12/2026) : sans elle ici, impossible de lui
+    # donner des journées ou de la confier au calcul, et ses séances
+    # restaient hors du planning sans que rien ne le dise.
+    connues = {s["code"].upper() for s in sortie}
+    for code, module in modules.items():
+        # Même convention que partout ailleurs : une SAE a un code en « WS ».
+        if not code.upper().startswith("WS") or code.upper() in connues or module["semestre"] not in semestres:
+            continue
+        seances = sum(module["types"].values())
+        if not seances:
+            continue
+        sortie.append({
+            "code": code,
+            "nom": module["nom"],
+            "semestre": module["semestre"],
+            "parcours": module.get("parcours", ""),
+            "seances": seances,
+            "dates_officielles": sorted(d.isoformat() for d in corrigees.get(code, set())),
+            "dates_saisies": saisies.get(code.upper(), []),
+            "placee_par_le_calcul": (code.upper(), module["semestre"]) in par_solveur,
+            "placement_saisi": code.upper() in confiees,
+            "enseignants": [{"code": e["code"], "nom": e["nom"]} for e in module.get("enseignants", [])],
+            "phases": [
+                {**p, "nom": next((e["nom"] for e in module.get("enseignants", [])
                                    if e["code"] == p["teacher_code"]), p["teacher_code"])}
                 for p in phases.get(code.upper(), [])
             ],
@@ -639,7 +670,8 @@ def _modules_du_groupe(groupe: str) -> dict[str, dict]:
     for s in _seances_du_groupe(groupe):
         type_ = getattr(s.session_type, "value", str(s.session_type))
         m = modules.setdefault(s.course_code, {
-            "code": s.course_code, "nom": s.course_name, "semestre": s.semestre, "types": {},
+            "code": s.course_code, "nom": s.course_name, "semestre": s.semestre, "parcours": s.parcours,
+            "types": {},
         })
         # Une séance par cohorte : on compte les rangs, pas les groupes.
         m["types"].setdefault(type_, set()).add(s.sequence_order)
