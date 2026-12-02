@@ -3221,14 +3221,15 @@ def solve_decomposed(
     # décision d'une ligne, à prendre en connaissance de son coût.
     fi_cap_slots: int = FI_WEEKLY_CAP_SLOTS,
     fc_cap_slots: int = FC_WEEKLY_CAP_SLOTS,
-    # Remis à 0 (désactivé) après test empirique le 04/08/2026 : une marge de
-    # 2 sur BUT1-S1 réel n'a pas clairement amélioré la convergence (a
-    # simplement déplacé la semaine qui coince, résultats bruyants sur
-    # plusieurs runs) et pourrait même durcir l'étage 2 lui-même (moins de
-    # capacité par semaine à volume total inchangé = étalement plus contraint)
-    # — hypothèse non isolée proprement (changée le même jour que 2 autres
-    # choses). Gardé configurable (pas supprimé) pour retester isolément.
-    stage2_cap_margin: int = 0,
+    # Marge laissée à l'horaire de chaque semaine sous le plafond des
+    # étudiants (cf. docstring). Coupée le 04/08/2026 faute de mesure propre,
+    # remise le 02/12/2026 sur mesures réelles du semestre pair : une semaine
+    # où les douze cohortes sont pile au plafond (5 avril 2027, 197 séances)
+    # reste sans horaire après 270 s, la même graine passe du premier coup
+    # avec deux créneaux de marge. Si la répartition par semaine n'existe pas
+    # avec la marge, elle est refaite sans (cf. plus bas) : la marge n'ôte
+    # jamais une solution.
+    stage2_cap_margin: int = 2,
     # cf. `assign_weeks` : horizon étendu réservé aux alternants uniquement.
     fi_max_week: int | None = None,
     # cf. `assign_weeks::physical_margin`.
@@ -3411,33 +3412,42 @@ def solve_decomposed(
         else:
             soft_supervisor_dates = supervisor_dates
 
-    stage2_fi_cap = max(1, fi_cap_slots - stage2_cap_margin)
-    stage2_fc_cap = max(1, fc_cap_slots - stage2_cap_margin)
     depart = time.monotonic()
-    week_result = assign_weeks(
-        unlocked,
-        groups,
-        weeks,
-        duos=duos,
-        blocked_by_parcours=blocked_by_parcours,
-        blocked_by_group=blocked_by_group,
-        planning_event_blocked=planning_event_blocked,
-        student_presences=student_presences,
-        teacher_availability=teacher_availability,
-        calendar=calendar,
-        week_offset=week_offset,
-        teacher_weekly_cap_slots=teacher_weekly_cap_slots,
-        fi_cap_slots=stage2_fi_cap,
-        fc_cap_slots=stage2_fc_cap,
-        time_limit_seconds=week_assignment_time_limit,
-        num_workers=num_workers,
-        random_seed=random_seed,
-        fi_max_week=fi_max_week, fi_min_week=fi_min_week,
-        fc_min_week=fc_min_week,
-        cap_exceptions=cap_exceptions,
-        physical_margin=physical_margin,
-        spread_weight=spread_weight,
-    )
+    marges = [stage2_cap_margin] if stage2_cap_margin <= 0 else [stage2_cap_margin, 0]
+    for marge in marges:
+        stage2_fi_cap = max(1, fi_cap_slots - marge)
+        stage2_fc_cap = max(1, fc_cap_slots - marge)
+        week_result = assign_weeks(
+            unlocked,
+            groups,
+            weeks,
+            duos=duos,
+            blocked_by_parcours=blocked_by_parcours,
+            blocked_by_group=blocked_by_group,
+            planning_event_blocked=planning_event_blocked,
+            student_presences=student_presences,
+            teacher_availability=teacher_availability,
+            calendar=calendar,
+            week_offset=week_offset,
+            teacher_weekly_cap_slots=teacher_weekly_cap_slots,
+            fi_cap_slots=stage2_fi_cap,
+            fc_cap_slots=stage2_fc_cap,
+            time_limit_seconds=week_assignment_time_limit,
+            num_workers=num_workers,
+            random_seed=random_seed,
+            fi_max_week=fi_max_week, fi_min_week=fi_min_week,
+            fc_min_week=fc_min_week,
+            cap_exceptions=cap_exceptions,
+            physical_margin=physical_margin,
+            spread_weight=spread_weight,
+        )
+        if week_result.status in ("OPTIMAL", "FEASIBLE"):
+            break
+        if marge:
+            _journal(
+                depart,
+                f"répartition par semaine avec {marge} créneau(x) de marge : {week_result.status}, reprise sans marge",
+            )
     _journal(depart, f"répartition par semaine : {week_result.status}, {len(unlocked)} séances")
     if week_result.status not in ("OPTIMAL", "FEASIBLE"):
         return SolverResult(status=f"WEEK_ASSIGNMENT_{week_result.status}")
@@ -3832,8 +3842,10 @@ def solve_decomposed(
                 cohorts=cohorts,
                 group_by_id=group_by_id,
                 teacher_weekly_cap_slots=teacher_weekly_cap_slots,
-                fi_cap_slots=stage2_fi_cap,
-                fc_cap_slots=stage2_fc_cap,
+                # Le vrai plafond : la marge de la répartition par semaine est
+                # justement ce dont un déplacement de secours peut se servir.
+                fi_cap_slots=fi_cap_slots,
+                fc_cap_slots=fc_cap_slots,
                 blocked_by_parcours=blocked_by_parcours,
                 allowed_weeks_by_parcours=allowed_weeks_by_parcours,
                 physical_by_parcours=physical_by_parcours,
@@ -3923,8 +3935,8 @@ def solve_decomposed(
             cohorts=cohorts,
             group_by_id=group_by_id,
             teacher_weekly_cap_slots=teacher_weekly_cap_slots,
-            fi_cap_slots=stage2_fi_cap,
-            fc_cap_slots=stage2_fc_cap,
+            fi_cap_slots=fi_cap_slots,
+            fc_cap_slots=fc_cap_slots,
             blocked_by_parcours=blocked_by_parcours,
             allowed_weeks_by_parcours=allowed_weeks_by_parcours,
             physical_by_parcours=physical_by_parcours,

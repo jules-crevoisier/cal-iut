@@ -280,3 +280,29 @@ def test_une_semaine_sans_reponse_ne_reduit_pas_le_noyau():
         return "INFEASIBLE" if len(sous_ensemble) == 8 else "UNKNOWN"
 
     assert _noyau_minimal(seances, essai, echeance=time.monotonic() + 60) == seances
+
+
+# ── Marge de la répartition par semaine ───────────────────────────────
+
+
+def test_la_repartition_par_semaine_garde_une_marge_et_s_en_passe_s_il_le_faut(monkeypatch):
+    """Run réel du 02/12/2026 : une semaine où toutes les cohortes sont pile
+    au plafond reste sans horaire. La répartition par semaine vise donc deux
+    créneaux sous le plafond, et n'y renonce que si elle n'existe pas ainsi :
+    la marge n'ôte jamais une solution."""
+    plafonds_essayes: list[int] = []
+
+    def faux_etage2(*args, **kwargs):
+        plafonds_essayes.append(kwargs["fi_cap_slots"])
+        if kwargs["fi_cap_slots"] < decomposed.FI_WEEKLY_CAP_SLOTS:
+            return decomposed.WeekAssignmentResult(status="INFEASIBLE", week_by_session={})
+        return decomposed.WeekAssignmentResult(status="OPTIMAL", week_by_session={"s0": 0, "s1": 1})
+
+    monkeypatch.setattr(decomposed, "assign_weeks", faux_etage2)
+    monkeypatch.setattr(
+        decomposed, "_solve_week_with_retry",
+        lambda week_sessions, w, week_offset, **k: ("FEASIBLE", {s.id: i for i, s in enumerate(week_sessions)}),
+    )
+    resultat = decomposed.solve_decomposed(_seances(2), groups=[], weeks=2, num_workers=1)
+    assert plafonds_essayes == [decomposed.FI_WEEKLY_CAP_SLOTS - 2, decomposed.FI_WEEKLY_CAP_SLOTS]
+    assert len(resultat.placements) == 2
