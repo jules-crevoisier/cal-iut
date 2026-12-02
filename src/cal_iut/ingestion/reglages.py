@@ -51,7 +51,7 @@ from cal_iut.celcat.fichiers import ecrire_json, lire_json_etat
 
 NOMS = ("salles_reservees", "indisponibilites", "dates_sae", "seances_annulees", "doubles_seances", "periodes_modules", "dates_semestres",
     "repartitions", "ordres_enseignants", "duos", "fins_alternants", "parametres_calcul", "semaines_types", "sae_par_le_calcul", "phases_sae", "plafonds_hebdo", "effectifs", "salles", "regles_salles", "evenements_fixes", "presence_alternants", "cours_hors_maquette", "annees", "annee_en_cours",
-    "disponibilites_exclusives", "modules_non_dispenses", "compacter_journee", "projets_modules", "premiere_semaine_fi", "journee_a_une_seance",
+    "disponibilites_exclusives", "modules_non_dispenses", "compacter_journee", "projets_modules", "premiere_semaine_fi", "journee_a_une_seance", "journee_etudiant",
 )
 NB_CRENEAUX = 6
 
@@ -802,6 +802,29 @@ def definir_poids_journee_a_une_seance(config_dir: Path, groupe: str, poids: int
 
     entree = None if poids is None else {"poids": valider(poids)}
     _remplacer(config_dir, "journee_a_une_seance", groupe, entree, par)
+
+
+# ── Journée des étudiants ────────────────────────────────────────────
+
+
+def journee_etudiant(config_dir: Path) -> dict[str, dict[str, int]]:
+    """Les préférences saisies pour la journée des étudiants, par groupe de
+    semestres (cf. `solver/journee_etudiant.py`)."""
+    return {
+        str(a["groupe"]): dict(a.get("valeurs") or {})
+        for a in _lire(config_dir)["journee_etudiant"]["ajouts"]
+        if a.get("groupe")
+    }
+
+
+def definir_journee_etudiant(config_dir: Path, groupe: str, valeurs: dict | None, par: str) -> None:
+    """Remplace les préférences saisies pour ce groupe ; vide : celles
+    d'origine. Seules les clés données changent, les autres gardent leur
+    valeur d'origine."""
+    from cal_iut.solver.journee_etudiant import valider
+
+    entree = {"valeurs": valider(valeurs)} if valeurs else None
+    _remplacer(config_dir, "journee_etudiant", groupe, entree, par)
 
 
 # ── Plafonds hebdomadaires du calcul ──────────────────────────────────

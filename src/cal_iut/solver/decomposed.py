@@ -2307,6 +2307,9 @@ def solve_week_detail(
     # Arrêt anticipé (cf. `ArretSansProgres`) : None = chercher jusqu'à la
     # limite de temps, comme avant le 01/12/2026.
     arret_sans_progres: ArretSansProgres | None = None,
+    # Préférences de la journée des étudiants ; None = celles du groupe de
+    # semestres (réglage de l'écran, sinon celles d'origine).
+    journee_etudiant: "Preferences | None" = None,
 ) -> tuple[str, dict[str, int]]:
     """
     Étage 3 : placement jour/créneau à pleine fidélité, pour les séances d'UNE
@@ -2448,12 +2451,20 @@ def solve_week_detail(
             model, week_sessions, session_starts, sae_supervisor_dates,
             sliced_calendar, 0, num_weeks, sae_supervisor_weight,
         )
-    if len(week_sessions) <= 150:
-        group_sessions: dict[str, list[str]] = defaultdict(list)
-        for s in week_sessions:
-            for gid in s.group_ids:
-                group_sessions[gid].append(s.id)
-        objective_terms += add_intra_day_gap_penalties(model, session_starts, group_sessions, num_weeks, 100)
+    # La journée des étudiants, par cohorte et sur toutes les semaines (cf.
+    # `solver/journee_etudiant.py`) : trous, jours de présence, séance seule,
+    # lundi 8 h, vendredi après-midi, journées trop longues. Remplace la
+    # pénalité de trous par groupe, coupée au-delà de 150 séances.
+    from cal_iut.solver.journee_etudiant import (
+        add_journee_etudiant_penalties,
+        preferences_du_semestre,
+    )
+
+    objective_terms += add_journee_etudiant_penalties(
+        model, week_sessions, session_starts, groups, num_weeks,
+        journee_etudiant
+        or preferences_du_semestre(next((s.semestre for s in week_sessions), None)),
+    )
 
     # Enseignants dont on veut une journée compacte (réglage « compacter la
     # journée », ex. Olivier Lasnier) : pénalité de trous par enseignant, sans

@@ -1,0 +1,162 @@
+"""La journée d'un étudiant : cours regroupés, sans trous (02/12/2026).
+
+Demande : condenser les cours des étudiants, pas de 8 h plus 18 h 30, éviter
+le lundi 8 h et le vendredi après-midi, des journées de 5 créneaux au plus
+pour les alternants et les troisièmes années. Tout se compte par cohorte.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from ortools.sat.python import cp_model
+
+from cal_iut.ingestion import reglages
+from cal_iut.ingestion.config_loader import load_groups
+from cal_iut.models.entities import SessionType
+from cal_iut.models.session import SessionToPlace
+from cal_iut.solver.journee_etudiant import (
+    ORIGINE,
+    Preferences,
+    add_journee_etudiant_penalties,
+    mesurer,
+    preferences_du_semestre,
+    valider,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+GROUPES = load_groups(ROOT / "data" / "config")
+RIEN = Preferences(
+    trou=0, jour_de_presence=0, seance_seule=0, lundi_8h=0, vendredi_apres_midi=0, depassement=0
+)
+
+
+def _seance(sid: str, groupe: str = "but1-tp-a", duree: int = 1, parcours: str = "BUT1") -> SessionToPlace:
+    return SessionToPlace(
+        id=sid, course_code="WR201", course_name="Test", semestre="S2", parcours=parcours,
+        annee=parcours[:4], group_ids=[groupe], session_type=SessionType.TP, sequence_order=1,
+        teacher_codes=[f"T{sid}"], duration_slots=duree,
+    )
+
+
+def _resoudre(seances, permis: dict[str, list[int]], preferences: Preferences):
+    """`permis` : débuts permis par séance (30 positions). Renvoie (coût, débuts)."""
+    model = cp_model.CpModel()
+    debuts, intervalles = {}, []
+    for s in seances:
+        domaine = cp_model.Domain.from_values(permis.get(s.id, list(range(30))))
+        debuts[s.id] = model.new_int_var_from_domain(domaine, s.id)
+        intervalles.append(model.new_fixed_size_interval_var(debuts[s.id], s.duration_slots, f"i{s.id}"))
+    model.add_no_overlap(intervalles)
+    termes = add_journee_etudiant_penalties(model, seances, debuts, GROUPES, 1, preferences)
+    model.minimize(sum(termes))
+    solver = cp_model.CpSolver()
+    assert solver.solve(model) == cp_model.OPTIMAL
+    return int(solver.objective_value), {sid: solver.value(v) for sid, v in debuts.items()}
+
+
+def test_un_trou_entre_un_td_et_un_tp_compte_pour_l_etudiant() -> None:
+    # Le TD est à 8 h, le TP ne peut être qu'à 9 h 30 ou 15 h 30 : aucun des
+    # deux groupes n'a de trou, l'étudiant du TP en aurait trois.
+    seances = [_seance("td", "but1-td-ab"), _seance("tp", "but1-tp-a")]
+    preferences = replace(RIEN, trou=100)
+    cout, debuts = _resoudre(seances, {"td": [0], "tp": [1, 4]}, preferences)
+    assert (cout, debuts["tp"]) == (0, 1)
+    cout, _ = _resoudre(seances, {"td": [0], "tp": [4]}, preferences)
+    # Trois créneaux libres entre les deux pour le groupe de TP A ; le
+    # groupe B n'a que le TD.
+    assert cout == 3 * 100
+
+
+def test_la_pause_de_midi_n_est_pas_un_trou() -> None:
+    seances = [_seance("a"), _seance("b")]
+    cout, _ = _resoudre(seances, {"a": [2], "b": [3]}, replace(RIEN, trou=100))
+    assert cout == 0
+
+
+def test_les_cours_se_regroupent_sur_moins_de_jours() -> None:
+    seances = [_seance(x) for x in "abcd"]
+    cout, debuts = _resoudre(seances, {}, replace(RIEN, jour_de_presence=40))
+    assert cout == 40
+    assert len({d // 6 for d in debuts.values()}) == 1
+
+
+def test_une_journee_pour_un_seul_creneau_coute_mais_pas_un_bloc_de_trois_heures() -> None:
+    preferences = replace(RIEN, seance_seule=80)
+    cout, _ = _resoudre([_seance("a")], {}, preferences)
+    assert cout == 80
+    cout, _ = _resoudre([_seance("a", duree=2)], {}, preferences)
+    assert cout == 0
+
+
+def test_lundi_8h_et_vendredi_apres_midi_sont_evites() -> None:
+    preferences = replace(RIEN, lundi_8h=20, vendredi_apres_midi=15)
+    cout, debuts = _resoudre([_seance("a")], {"a": [0, 27, 13]}, preferences)
+    assert (cout, debuts["a"]) == (0, 13)
+    cout, _ = _resoudre([_seance("a")], {"a": [0]}, preferences)
+    assert cout == 20
+    cout, _ = _resoudre([_seance("a", duree=2)], {"a": [27]}, preferences)
+    assert cout == 30
+
+
+def test_la_sixieme_seance_de_la_journee_coute_aux_alternants_et_aux_but3() -> None:
+    preferences = replace(RIEN, depassement=200)
+    lundi = {str(i): [i] for i in range(6)}
+    but3 = [_seance(str(i), "but3-dev-fi-tp-a", parcours="BUT3-DEV-FI") for i in range(6)]
+    cout, _ = _resoudre(but3, lundi, preferences)
+    assert cout == 200
+    but1 = [_seance(str(i)) for i in range(6)]
+    cout, _ = _resoudre(but1, lundi, preferences)
+    assert cout == 0
+
+
+def test_la_mesure_compte_comme_les_penalites() -> None:
+    seances = [_seance("td", "but1-td-ab"), _seance("tp", "but1-tp-a")]
+    bilan = mesurer({"td": 0, "tp": 4}, seances, GROUPES)
+    # TP A : 8 h et 15 h 30, trois créneaux libres. TP B : le TD seul.
+    assert bilan["trous"] == 3
+    assert bilan["jours_de_presence"] == 2
+    assert bilan["seances_seules"] == 1
+    assert bilan["lundis_8h"] == 2
+
+
+def test_le_reglage_se_saisit_par_groupe_de_semestres(tmp_path: Path) -> None:
+    config = tmp_path / "data" / "config"
+    config.mkdir(parents=True)
+    assert preferences_du_semestre("S2", config) == ORIGINE
+    reglages.definir_journee_etudiant(config, "even", {"trou": 250, "plafond_alternants_but3": 4}, "test")
+    saisies = preferences_du_semestre("S2", config)
+    assert (saisies.trou, saisies.plafond_alternants_but3) == (250, 4)
+    assert saisies.jour_de_presence == ORIGINE.jour_de_presence
+    assert preferences_du_semestre("S1", config) == ORIGINE
+    reglages.definir_journee_etudiant(config, "even", None, "test")
+    assert preferences_du_semestre("S2", config) == ORIGINE
+
+
+@pytest.mark.parametrize("valeurs", [{"trou": 501}, {"inconnue": 1}, {"plafond_autres": 2}, {"trou": True}])
+def test_une_valeur_hors_bornes_est_refusee(valeurs: dict) -> None:
+    with pytest.raises(ValueError):
+        valider(valeurs)
+
+
+def test_les_trous_du_bilan_sont_ceux_des_etudiants() -> None:
+    from cal_iut.solver.cpsat import PlacedSession
+    from cal_iut.solver.quality import compute_quality
+
+    def place(sid: str, groupe: str, creneau: int) -> PlacedSession:
+        return PlacedSession(
+            session_id=sid, week=0, day=0, slot=creneau, course_code="WR201",
+            group_ids=[groupe], teacher_codes=["T"],
+        )
+
+    # Deux CM de promo séparés par un TD de chaque groupe : la promo seule a
+    # un trou, aucun étudiant n'en a.
+    placements = [
+        place("cm1", "but1-promo", 0), place("cm2", "but1-promo", 2),
+        *[place(f"td{g}", f"but1-td-{g}", 1) for g in ("ab", "cd", "ef", "gh")],
+    ]
+    seances = {p.session_id: _seance(p.session_id, p.group_ids[0]) for p in placements}
+    assert compute_quality(placements, seances).total_gaps == 1
+    assert compute_quality(placements, seances, GROUPES).total_gaps == 0
