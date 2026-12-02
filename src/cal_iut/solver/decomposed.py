@@ -884,6 +884,15 @@ def assign_weeks(
     # semaines infaisables au lieu d'en soulager. Étaler n'est pas le remède.
     comfort_margin: int = 3,
     comfort_weight: int = 0,
+    # Charge d'un étudiant lissée d'une semaine à l'autre : chaque semaine
+    # ouverte vise la part du semestre que sa capacité représente, et chaque
+    # créneau manquant sous cette cible (tolérance déduite) coûte ce poids,
+    # le double sous la moitié de la cible. 0 = désactivé. Mesuré sur le
+    # semestre pair réel (02/12/2026, 3 graines) : la semaine la plus légère
+    # des BUT1 passe de 2-3 créneaux à 7-13, sans semaine sans solution ni
+    # temps de calcul en plus.
+    charge_lissee_weight: int = 20,
+    charge_lissee_tolerance: int = 2,
     eval_clustering_weight: int = 30,
     time_limit_seconds: float = 180,
     num_workers: int | None = None,
@@ -1462,6 +1471,7 @@ def assign_weeks(
             par_module: dict[tuple[str, str], dict[int, list[cp_model.IntVar]]] = defaultdict(
                 lambda: defaultdict(list)
             )
+            charge_de_la_semaine: dict[int, tuple[int, object]] = {}
             for w in range(weeks):
                 # Le plafond nominal (22 FI / 23 FC) ne suffit pas seul : une
                 # semaine dont 3 jours sur 5 sont sanctuarisés SAE n'offre
@@ -1506,6 +1516,7 @@ def assign_weeks(
                         par_module[(s.course_code, s.semestre)][w].append(ind)
                 if terms:
                     model.add(sum(terms) <= cap_w)
+                    charge_de_la_semaine[w] = (cap_w, sum(terms))
                     # Plafond DUR ci-dessus, INCONFORT mou ci-dessous.
                     #
                     # Diagnostic du 26/08/2026 : aucune cohorte ne dépasse 69 %
@@ -1536,15 +1547,40 @@ def assign_weeks(
                         model.add_max_equality(trop, [0, sum(terms) - confort])
                         objective_terms.append(trop * comfort_weight)
 
+            ouvertes = [
+                w for w in range(weeks)
+                if physical[w] - physical_margin >= 1
+                and (is_fc or fi_max_week is None or w <= fi_max_week)
+                and (is_fc or w >= fi_min_week)
+                and (not is_fc or not fc_min_week or w >= fc_min_week.get(parcours_sample, 0))
+            ]
+
+            # Charge lissée (cf. `charge_lissee_weight`). Le lissage par module
+            # vise une semaine par séance sans regarder ce que la cohorte a
+            # déjà cette semaine-là : sur le semestre pair réel, les BUT1
+            # avaient 2 créneaux la semaine du 8 février et 21 en mars. La
+            # cible suit la capacité : une semaine à moitié prise par une SAE
+            # vise moitié moins, une semaine fermée ne vise rien.
+            if charge_lissee_weight > 0:
+                capacite = sum(charge_de_la_semaine[w][0] for w in ouvertes if w in charge_de_la_semaine)
+                a_placer = sum(max(1, s.duration_slots) for s in cohort_sessions)
+                for w in ouvertes:
+                    if w not in charge_de_la_semaine or not capacite:
+                        continue
+                    cap_w, charge = charge_de_la_semaine[w]
+                    cible = a_placer * cap_w // capacite
+                    for seuil, poids in (
+                        (cible - charge_lissee_tolerance, charge_lissee_weight),
+                        (cible // 2, charge_lissee_weight),
+                    ):
+                        if seuil <= 0:
+                            continue
+                        manque = model.new_int_var(0, seuil, f"lisse_{safe_key}_w{w}_{seuil}")
+                        model.add_max_equality(manque, [0, seuil - charge])
+                        objective_terms.append(manque * poids)
+
             # Rythme d'un module pour cette cohorte (cf. `module_pace_cap`).
             if module_pace_cap > 0:
-                ouvertes = [
-                    w for w in range(weeks)
-                    if physical[w] - physical_margin >= 1
-                    and (is_fc or fi_max_week is None or w <= fi_max_week)
-                    and (is_fc or w >= fi_min_week)
-                    and (not is_fc or not fc_min_week or w >= fc_min_week.get(parcours_sample, 0))
-                ]
                 for par_semaine in par_module.values():
                     total = max(len(inds) for inds in par_semaine.values())  # séances du module
                     au_plus_juste = -(-total // max(1, len(ouvertes))) + 1

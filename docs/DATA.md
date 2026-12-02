@@ -1314,6 +1314,7 @@ En mode décomposé, plusieurs poids mous sont fixés dans `solver/decomposed.py
 | TD avant TP, comme dans la progression de l'enseignant : un TP ne prend de l'avance qu'en dernier recours (120 par semaine d'avance, 150 dans la semaine) | Mou (fort) | Non vérifié | `td_before_tp_weight` |
 | Quand un TD a lieu, **tous** les groupes de TP du parcours en sont au même point du module | Dur | Non vérifié | `tp_level_hard` ; contrôle « Groupes de TP au même niveau » |
 | La même séance la même semaine pour les groupes frères (TP d'un parcours, TD d'un parcours) : 60 par semaine d'écart | Mou | Non vérifié | `sibling_sync_weight` |
+| Charge d'un étudiant lissée d'une semaine à l'autre : chaque semaine ouverte vise la part du semestre que sa capacité représente, 20 par créneau manquant (2 de tolérance), le double sous la moitié | Mou | Non vérifié | `charge_lissee_weight` |
 | Une évaluation après tout le contenu qui la précède | Dur | Forçable | `progression.json` (`eval`) |
 | Bornes de début, de fin, fenêtres de dates | Dur | Non vérifié | `course_scheduling_rules.yaml` (`enforce_course_min_week`, `enforce_session_date_windows`) |
 | Blocs de 3 h ou 4 h 30 sur une même demi-journée | Dur | Non vérifié | `double_sessions.yaml` |
