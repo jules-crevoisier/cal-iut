@@ -1146,6 +1146,21 @@ def test_regler_la_salle_d_un_module_depuis_l_ecran(admin):
         assert admin.post("/reglages/regles-salles", json={**corps, "session_types": []}).status_code == 422
         assert admin.delete(f"/reglages/regles-salles/{saisie['id']}").status_code == 200
         assert admin.delete(f"/reglages/regles-salles/{saisie['id']}").status_code == 404
+        # Salles nommées, dans l'ordre : « H.103, sinon H.005 » (TP de WR207).
+        nommee = {"course_code": "WR104", "session_types": ["TP"], "salles": ["h103", "h005"]}
+        r = admin.post("/reglages/regles-salles", json=nommee)
+        assert r.status_code == 201, r.text
+        (saisie,) = r.json()["regles_salles"]
+        assert saisie["salles"] == ["h103", "h005"]
+        regle = get_state().room_rules[-1]
+        assert regle.preferred_room_ids == ["h103", "h005"]
+        assert [t.value for t in regle.preferred_room_types] == ["tp_anglais", "tp_standard"]
+        from cal_iut.solver.rooms import salles_voulues
+
+        assert salles_voulues(get_state().rooms, regle) == ["h103", "h005"]
+        assert admin.post("/reglages/regles-salles", json={**nommee, "salles": ["inconnue"]}).status_code == 422
+        assert admin.post("/reglages/regles-salles", json={**nommee, "salles": []}).status_code == 422
+        assert admin.delete(f"/reglages/regles-salles/{saisie['id']}").status_code == 200
         assert all(r.course_code_patterns != ["WR104"] or r.is_eval is None for r in get_state().room_rules)
     finally:
         etat.rooms, etat.groups, etat.room_rules = avant

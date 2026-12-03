@@ -80,17 +80,30 @@ def load_room_assignment_rules(config_dir: Path, *, d_origine: bool = False) -> 
     from cal_iut.ingestion import reglages
 
     connus = {t.value for t in RoomType}
+    type_des_salles = {s.id: s.room_type.value for s in load_rooms(config_dir)}
     for saisie in reglages.regles_salles(config_dir):
-        if saisie["type_prefere"] not in connus:
+        # Salles nommées : elles passent avant les types (`rooms.salles_voulues`).
+        nommees = [s for s in saisie.get("salles") or [] if s in type_des_salles]
+        preferes = [saisie["type_prefere"]] if saisie.get("type_prefere") in connus else []
+        if not preferes:
+            # Une règle qui ne nomme que des salles garde leurs types comme
+            # types préférés, pour le code qui ne lit que les types.
+            for salle in nommees:
+                if type_des_salles[salle] in connus and type_des_salles[salle] not in preferes:
+                    preferes.append(type_des_salles[salle])
+        if not preferes:
             continue
         repli = saisie.get("type_repli")
-        regles.append({
+        regle = {
             "course_code_patterns": [saisie["course_code"]],
             "session_types": list(saisie.get("session_types") or []),
-            "preferred_room_types": [saisie["type_prefere"]],
+            "preferred_room_types": preferes,
             "fallback_room_types": [repli] if repli in connus else [],
             "is_eval": False,
-        })
+        }
+        if nommees:
+            regle["preferred_room_ids"] = nommees
+        regles.append(regle)
     return regles
 
 

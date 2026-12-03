@@ -285,18 +285,24 @@ export function SallesDesModules({
   const [seances, setSeances] = useState<string[]>(["TD", "TP"]);
   const [prefere, setPrefere] = useState("");
   const [repli, setRepli] = useState("");
+  const [salle1, setSalle1] = useState("");
+  const [salle2, setSalle2] = useState("");
   const { envoi, erreur, agir } = useEnvoi(onChange);
 
   if (types.length === 0) return null;
   const nom = (code: string) => modules.find((m) => m.valeur === code)?.libelle ?? code;
-  const pret = module !== "" && prefere !== "" && seances.length > 0;
+  const salles = donnees.salles ?? [];
+  const nomSalle = (id: string) => salles.find((s) => s.id === id)?.label ?? id;
+  const nommees = [salle1, salle2].filter((s, i, tout) => s !== "" && tout.indexOf(s) === i);
+  const pret = module !== "" && (prefere !== "" || nommees.length > 0) && seances.length > 0;
 
   return (
     <section className="panel reglages-famille" aria-labelledby="reglages-salles-modules">
       <header>
-        <h2 id="reglages-salles-modules">Type de salle d’un module</h2>
+        <h2 id="reglages-salles-modules">Salles d’un module</h2>
         <p className="muted">
-          Pour envoyer les séances d’un module dans un type de salle précis. La règle saisie ici passe devant les
+          Pour envoyer les séances d’un module dans un type de salle, ou dans une ou deux salles précises (la
+          première d’abord, la seconde quand la première est prise). La règle saisie ici passe devant les
           règles livrées avec l’application ; les évaluations gardent leur salle d’examen. Elle compte pour les
           prochaines attributions de salle, pas pour les séances déjà placées.
         </p>
@@ -308,7 +314,10 @@ export function SallesDesModules({
           {regles.map((r) => (
             <li key={r.id}>
               <span>
-                <strong>{nom(r.course_code)}</strong>, {r.session_types.join(" et ")} : {libelleTypeSalle(r.type_prefere)}
+                <strong>{nom(r.course_code)}</strong>, {r.session_types.join(" et ")} :{" "}
+                {r.salles && r.salles.length > 0
+                  ? r.salles.map(nomSalle).join(", puis ")
+                  : libelleTypeSalle(r.type_prefere)}
                 {r.type_repli ? `, sinon ${libelleTypeSalle(r.type_repli)}` : ""}
               </span>
               <button
@@ -335,6 +344,7 @@ export function SallesDesModules({
                 session_types: seances,
                 type_prefere: prefere,
                 type_repli: repli,
+                salles: nommees,
               }),
             `Règle de ${module} enregistrée.`,
           );
@@ -354,7 +364,7 @@ export function SallesDesModules({
             </select>
           </label>
           <label>
-            Type de salle préféré
+            Type de salle préféré{nommees.length > 0 ? " (facultatif)" : ""}
             <select value={prefere} onChange={(e) => setPrefere(e.target.value)}>
               <option value="">Choisir…</option>
               {types.map((t) => (
@@ -365,7 +375,31 @@ export function SallesDesModules({
             </select>
           </label>
           <label>
-            Sinon (facultatif)
+            Salle précise (facultatif)
+            <select value={salle1} onChange={(e) => setSalle1(e.target.value)}>
+              <option value="">Aucune</option>
+              {salles.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Deuxième salle (facultatif)
+            <select value={salle2} onChange={(e) => setSalle2(e.target.value)} disabled={salle1 === ""}>
+              <option value="">Aucune</option>
+              {salles
+                .filter((s) => s.id !== salle1)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Sinon, type de salle (facultatif)
             <select value={repli} onChange={(e) => setRepli(e.target.value)}>
               <option value="">Aucun</option>
               {types
