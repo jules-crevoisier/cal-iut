@@ -219,3 +219,17 @@ def test_un_jour_partage_avec_l_autre_semestre_ne_s_ouvre_que_jusqu_au_plafond()
         "BUT3-DEV-FC", 1, cal, 1, set(), presence, True, impair, plafond_jour_partage=5
     )
     assert (libre[0], plafonne[0]) == (26, 25)
+
+
+def test_td_avant_tp_pese_plus_que_le_confort_d_une_journee() -> None:
+    # 03/12/2026 : à 150, « TD avant TP » valait un lundi 8 h et cédait dès
+    # qu'un TD et son TP tombaient la même semaine (22 TP avant leur TD). Un
+    # TP avant son TD est un dernier recours : il doit coûter plus que tout ce
+    # qu'une cohorte peut gagner sur une journée en l'acceptant.
+    from cal_iut.solver.decomposed import POIDS_TD_AVANT_TP
+
+    confort = (
+        ORIGINE.lundi_8h + ORIGINE.vendredi_apres_midi + ORIGINE.trou
+        + ORIGINE.jour_de_presence + ORIGINE.seance_seule
+    )
+    assert POIDS_TD_AVANT_TP > confort

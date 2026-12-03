@@ -142,6 +142,13 @@ FI_MAX_WEEK_DEFAULT = 18
 
 
 POIDS_JOURNEE_COMPACTE = 150  # plus fort que les trous des groupes (100)
+# Un TP placé dans la semaine avant le TD que la progression met devant lui :
+# « en dernier recours » (règle du 01/12/2026). À 150 il valait un lundi 8 h
+# ou un vendredi après-midi des préférences de la journée des étudiants, et
+# cédait dès qu'un module serré mettait TD et TP la même semaine (mesuré le
+# 03/12/2026 : 22 TP avant leur TD). Il doit coûter plus que tout confort
+# d'horaire d'une cohorte sur la journée.
+POIDS_TD_AVANT_TP = 600
 
 @lru_cache(maxsize=4)
 def _session_date_windows(config_dir: Path) -> tuple:
@@ -2643,7 +2650,9 @@ def solve_week_detail(
     objective_terms += add_avoid_zone_penalties(model, week_sessions, session_starts, 15)
     objective_terms += add_midday_fill_penalties(model, week_sessions, session_starts, 8)
     # TD avant TP : préférence forte (cf. `paires_td_avant_tp`).
-    objective_terms += add_td_avant_tp_penalties(model, week_sessions, session_starts, groups, 150)
+    objective_terms += add_td_avant_tp_penalties(
+        model, week_sessions, session_starts, groups, POIDS_TD_AVANT_TP
+    )
     # Retour utilisateur (07/08/2026) : lisser au maximum les emplois du
     # temps de 3e année — éviter les créneaux 8h/17h n'importe quel jour
     # (préférence forte), et si possible finir à 15h30 (préférence plus
