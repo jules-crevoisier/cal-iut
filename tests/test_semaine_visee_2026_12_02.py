@@ -90,3 +90,25 @@ def test_des_relations_en_boucle_ne_bloquent_pas():
     b[0].metadata["ordonnancement"] = [{"position": "before", "target_course_code": "WR901"}]
     fenetres = _fenetres_des_modules(a + b)
     assert all(0.0 <= debut < fin <= 1.0 for debut, fin in fenetres.values())
+
+
+def test_un_module_a_finir_tot_se_repartit_sur_sa_periode(monkeypatch):
+    # 03/12/2026, BUT3 DEV FI du pair : 47 TD à finir en trois semaines
+    # donnaient 6, 20 puis 21 créneaux. Les séances visaient tout le semestre
+    # et se rabattaient sur la dernière semaine permise.
+    from cal_iut.models.entities import CourseMaxWeekRule
+    from cal_iut.solver import decomposed
+
+    regle = CourseMaxWeekRule(course_code="WR901", semestre="S1", max_week=2)
+    monkeypatch.setattr(decomposed, "load_course_max_week_rules", lambda _dossier: [regle])
+    charges = _par_semaine(_module("WR901", 9))
+    assert charges == [3, 3, 3, 0, 0, 0, 0, 0]
+
+
+def test_un_module_qui_commence_tard_ne_vise_pas_avant(monkeypatch):
+    from cal_iut.models.entities import CourseMinWeekRule
+    from cal_iut.solver import decomposed
+
+    regle = CourseMinWeekRule(course_code="WR901", semestre="S1", min_week=4)
+    monkeypatch.setattr(decomposed, "load_course_min_week_rules", lambda _dossier: [regle])
+    assert _par_semaine(_module("WR901", 8)) == [0, 0, 0, 0, 2, 2, 2, 2]

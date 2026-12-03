@@ -142,6 +142,13 @@ FI_MAX_WEEK_DEFAULT = 18
 
 
 POIDS_JOURNEE_COMPACTE = 150  # plus fort que les trous des groupes (100)
+# Un TP placé dans la semaine avant le TD que la progression met devant lui :
+# « en dernier recours » (règle du 01/12/2026). À 150 il valait un lundi 8 h
+# ou un vendredi après-midi des préférences de la journée des étudiants, et
+# cédait dès qu'un module serré mettait TD et TP la même semaine (mesuré le
+# 03/12/2026 : 22 TP avant leur TD). Il doit coûter plus que tout confort
+# d'horaire d'une cohorte sur la journée.
+POIDS_TD_AVANT_TP = 600
 
 @lru_cache(maxsize=4)
 def _session_date_windows(config_dir: Path) -> tuple:
@@ -1034,6 +1041,15 @@ def assign_weeks(
             if "FC" not in s.parcours:
                 model.add(week_var[s.id] <= fi_max_week)
 
+    # Semaines permises à chaque séance par les règles de son module (début,
+    # fin, période) : la semaine visée se calcule dans cet intervalle, cf.
+    # `semaine_visee`.
+    bornes: dict[str, tuple[int, int]] = {}
+
+    def _borner(sid: str, debut: int = 0, fin: int = max_week) -> None:
+        d, f = bornes.get(sid, (0, max_week))
+        bornes[sid] = (max(d, debut), min(f, fin))
+
     # -- Première semaine de cours des étudiants en formation initiale --
     # Même règle que `constraints.py::add_s1_integration_week_lock`, au grain
     # de la semaine. La valeur vient de `solver/premiere_semaine.py`.
@@ -1066,6 +1082,7 @@ def assign_weeks(
             rule = by_key.get((s.course_code, s.semestre))
             if rule is not None and 0 < rule.min_week <= max_week:
                 model.add(week_var[s.id] >= rule.min_week)
+                _borner(s.id, debut=rule.min_week)
 
     # -- Borne de FIN par cours (cf. `CourseMaxWeekRule`, ex. WRA507D qui doit
     # se terminer « environ en janvier ») --
@@ -1076,6 +1093,7 @@ def assign_weeks(
             rule = by_key_max.get((s.course_code, s.semestre))
             if rule is not None and 0 <= rule.max_week < max_week:
                 model.add(week_var[s.id] <= rule.max_week)
+                _borner(s.id, fin=rule.max_week)
 
     # -- Coupes : interdire ce que l'étage 3 a PROUVÉ infaisable --
     #
@@ -1159,6 +1177,7 @@ def assign_weeks(
                 continue
             for s in targets:
                 model.add_allowed_assignments([week_var[s.id]], [[w] for w in allowed_weeks_rule])
+                _borner(s.id, allowed_weeks_rule[0], allowed_weeks_rule[-1])
 
     # -- Séquence pédagogique (par groupe brut) : semaine(N) <= semaine(N+1) --
     #
@@ -2062,9 +2081,23 @@ def assign_weeks(
 
         fenetres = _fenetres_des_modules(sessions)
 
+        # Un module tenu par une date de début ou de fin vise les semaines de
+        # SA période, pas celles du semestre entier. Sinon les trois quarts de
+        # ses séances visaient des semaines qui lui sont interdites, et se
+        # rabattaient toutes sur la dernière permise : mesuré le 03/12/2026 sur
+        # les BUT3 DEV FI du pair, 47 TD à finir en trois semaines donnaient
+        # 6, 20 puis 21 créneaux, la première semaine presque vide.
+        periode_du_module: dict[tuple[str, str, str], tuple[int, int]] = {}
+        for s in sessions:
+            d, f = bornes.get(s.id, (0, max_week))
+            cle = (s.course_code, s.semestre, s.parcours)
+            connu = periode_du_module.get(cle)
+            periode_du_module[cle] = (d, f) if connu is None else (min(connu[0], d), max(connu[1], f))
+
         def semaine_visee(
             parcours: str, position: int, total: int, phase: float = 0.5,
             fenetre: tuple[float, float] = (0.0, 1.0),
+            periode: tuple[int, int] | None = None,
         ) -> int:
             if not total or not max_week:
                 return 0
@@ -2087,11 +2120,15 @@ def assign_weeks(
                     somme += 0 if ferme else max(0, ouverts[w])
                     cumul.append(somme)
                 cumul_par_parcours[parcours] = cumul
-            if not cumul[-1]:
-                return min(int((position + phase) * max_week / total), max_week)
+            debut, fin = periode or (0, max_week)
+            debut, fin = min(debut, max_week), max(min(fin, max_week), min(debut, max_week))
+            avant = cumul[debut - 1] if debut > 0 else 0
+            ouvert = cumul[fin] - avant
             part = fenetre[0] + (position + phase) / total * (fenetre[1] - fenetre[0])
-            seuil = part * cumul[-1]
-            return next((w for w, c in enumerate(cumul) if c > seuil), max_week)
+            if not ouvert:
+                return min(debut + int(part * (fin - debut + 1)), fin)
+            seuil = avant + part * ouvert
+            return next((w for w in range(debut, fin + 1) if cumul[w] > seuil), fin)
         buckets: dict[tuple[str, str, str], list[SessionToPlace]] = defaultdict(list)
         for s in sessions:
             for gid in s.group_ids:
@@ -2110,7 +2147,12 @@ def assign_weeks(
                 target = semaine_visee(
                     s.parcours, position, total, decalage[(s.course_code, s.semestre)],
                     fenetres.get((s.course_code, s.semestre, s.parcours), (0.0, 1.0)),
+                    periode_du_module[(s.course_code, s.semestre, s.parcours)],
                 )
+                # Une séance qui a sa propre période (« le TD n°3 avant le 15 »)
+                # vise au plus près dans celle-ci.
+                d_s, f_s = bornes.get(s.id, (0, max_week))
+                target = min(max(target, d_s), max(f_s, d_s))
                 if not depart and s.id not in amorces:
                     amorces.add(s.id)
                     model.add_hint(week_var[s.id], target)
@@ -2608,7 +2650,9 @@ def solve_week_detail(
     objective_terms += add_avoid_zone_penalties(model, week_sessions, session_starts, 15)
     objective_terms += add_midday_fill_penalties(model, week_sessions, session_starts, 8)
     # TD avant TP : préférence forte (cf. `paires_td_avant_tp`).
-    objective_terms += add_td_avant_tp_penalties(model, week_sessions, session_starts, groups, 150)
+    objective_terms += add_td_avant_tp_penalties(
+        model, week_sessions, session_starts, groups, POIDS_TD_AVANT_TP
+    )
     # Retour utilisateur (07/08/2026) : lisser au maximum les emplois du
     # temps de 3e année — éviter les créneaux 8h/17h n'importe quel jour
     # (préférence forte), et si possible finir à 15h30 (préférence plus
