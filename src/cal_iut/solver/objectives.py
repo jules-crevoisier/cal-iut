@@ -847,3 +847,78 @@ def add_journee_a_une_seance_penalties(
             model.add(creneaux >= 2).only_enforce_if(plusieurs)
             penalites.append(seule * weight)
     return penalites
+
+
+def add_journee_etiree_penalties(
+    model: cp_model.CpModel,
+    sessions: list[SessionToPlace],
+    session_starts: dict[str, cp_model.IntVar],
+    weeks: int,
+    weight: int,
+    enseignants: set[str] | None = None,
+    exclus: set[str] | None = None,
+) -> list[cp_model.LinearExpr]:
+    """
+    Pénalise les grands trous dans la journée d'un enseignant : chaque
+    créneau vide au-delà du premier, entre son premier et son dernier cours.
+
+    Retour de relecture du semestre pair 2027 (04/12/2026) : des journées
+    « 8 h, 9 h 30 puis 17 h ». Un seul créneau vide ne coûte rien — c'est le
+    prix normal d'un emploi du temps partagé, et le pénaliser pour tous fait
+    passer les enseignants devant les trous des étudiants. Deux créneaux
+    vides coûtent `weight`, trois le double, quatre le triple. La pause de
+    midi ne compte pas : 11 h et 14 h sont voisins dans l'index.
+
+    `enseignants` : les seuls concernés ; `None` : tous. `exclus` : ceux qui
+    ont déjà une règle plus forte (« journée compacte »).
+    """
+    if weight <= 0:
+        return []
+    par_enseignant: dict[str, list[SessionToPlace]] = {}
+    for s in sessions:
+        if s.id not in session_starts:
+            continue
+        for code in s.teacher_codes:
+            if (enseignants is None or code in enseignants) and code not in (exclus or ()):
+                par_enseignant.setdefault(code, []).append(s)
+    # Il faut deux séances pour qu'il y ait un trou entre elles.
+    concernes = {code: liste for code, liste in par_enseignant.items() if len(liste) >= 2}
+    if not concernes:
+        return []
+
+    jours = weeks * DAYS_PER_WEEK
+    # Le jour de chaque séance, une fois pour tous ses enseignants.
+    ce_jour: dict[str, list[cp_model.IntVar]] = {}
+    for liste in concernes.values():
+        for s in liste:
+            if s.id in ce_jour:
+                continue
+            drapeaux = [model.new_bool_var(f"etjour_{s.id}_{j}") for j in range(jours)]
+            model.add_exactly_one(drapeaux)
+            debut = session_starts[s.id]
+            for j, drapeau in enumerate(drapeaux):
+                model.add(debut >= j * SLOTS_PER_DAY).only_enforce_if(drapeau)
+                model.add(debut < (j + 1) * SLOTS_PER_DAY).only_enforce_if(drapeau)
+            ce_jour[s.id] = drapeaux
+
+    maxi = SLOTS_PER_DAY - 3  # le plus grand surplus : deux cours aux deux bouts
+    if maxi <= 0:
+        return []
+    penalites: list[cp_model.LinearExpr] = []
+    for code in sorted(concernes):
+        liste = concernes[code]
+        for j in range(jours):
+            base = j * SLOTS_PER_DAY
+            premier = model.new_int_var(0, SLOTS_PER_DAY - 1, f"etpremier_{code}_{j}")
+            dernier = model.new_int_var(0, SLOTS_PER_DAY - 1, f"etdernier_{code}_{j}")
+            for s in liste:
+                debut = session_starts[s.id]
+                ici = ce_jour[s.id][j]
+                model.add(premier <= debut - base).only_enforce_if(ici)
+                model.add(dernier >= debut - base + max(1, s.duration_slots) - 1).only_enforce_if(ici)
+            occupes = sum(max(1, s.duration_slots) * ce_jour[s.id][j] for s in liste)
+            # Créneaux vides = étendue - créneaux occupés ; le premier est gratuit.
+            surplus = model.new_int_var(0, maxi, f"etsurplus_{code}_{j}")
+            model.add(surplus >= dernier - premier + 1 - occupes - 1)
+            penalites.append(surplus * weight)
+    return penalites

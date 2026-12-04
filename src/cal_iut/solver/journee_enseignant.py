@@ -7,6 +7,13 @@ préférence : son poids se compare à celui d'un trou dans la journée des
 étudiants (100). Sans réglage il vaut 60, donc on ne crée pas un trou pour
 regrouper un enseignant. 0 coupe la préférence. Il se règle par groupe de
 semestres (cf. `ingestion/reglages.py`), comme les plafonds.
+
+Même chose pour « pas de journée étirée » (cf.
+`objectives.add_journee_etiree_penalties`) : chaque créneau vide au-delà du
+premier dans la journée d'un enseignant coûte `ORIGINE_ETIREE` (40). Deux
+créneaux vides coûtent donc moins qu'une venue pour une seule séance (60) et
+qu'un trou d'étudiants (100) : on ne crée ni l'un ni l'autre pour resserrer
+une journée, on la resserre quand c'est gratuit ou presque.
 """
 
 from __future__ import annotations
@@ -16,6 +23,7 @@ from pathlib import Path
 _CONFIG = Path(__file__).resolve().parents[3] / "data" / "config"
 
 ORIGINE = 60
+ORIGINE_ETIREE = 40
 MAXI = 300
 
 
@@ -46,3 +54,25 @@ def poids_du_semestre(semestre: str | None, config_dir: Path | None = None) -> i
     from cal_iut.calendar.academic import groupe_du_semestre
 
     return poids_du_groupe(groupe_du_semestre(semestre), config_dir)
+
+
+def poids_etiree_du_groupe(groupe: str | None, config_dir: Path | None = None) -> int:
+    """Le poids d'un créneau vide de trop, pour ce groupe (« odd », « even »)."""
+    if not groupe:
+        return ORIGINE_ETIREE
+    try:
+        from cal_iut.ingestion import reglages
+
+        saisi = reglages.poids_journee_etiree(config_dir or _CONFIG).get(str(groupe).lower())
+        return ORIGINE_ETIREE if saisi is None else valider(saisi)
+    except Exception:  # noqa: BLE001 — un réglage illisible ne doit pas empêcher de calculer
+        return ORIGINE_ETIREE
+
+
+def poids_etiree_du_semestre(semestre: str | None, config_dir: Path | None = None) -> int:
+    """Idem, à partir d'un semestre (« S2 »)."""
+    if not semestre:
+        return ORIGINE_ETIREE
+    from cal_iut.calendar.academic import groupe_du_semestre
+
+    return poids_etiree_du_groupe(groupe_du_semestre(semestre), config_dir)

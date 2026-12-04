@@ -51,7 +51,7 @@ from cal_iut.celcat.fichiers import ecrire_json, lire_json_etat
 
 NOMS = ("salles_reservees", "indisponibilites", "dates_sae", "seances_annulees", "doubles_seances", "periodes_modules", "dates_semestres",
     "repartitions", "ordres_enseignants", "duos", "fins_alternants", "parametres_calcul", "semaines_types", "sae_par_le_calcul", "phases_sae", "plafonds_hebdo", "effectifs", "salles", "regles_salles", "evenements_fixes", "presence_alternants", "cours_hors_maquette", "annees", "annee_en_cours",
-    "disponibilites_exclusives", "modules_non_dispenses", "compacter_journee", "projets_modules", "premiere_semaine_fi", "journee_a_une_seance", "journee_etudiant", "debuts_alternants",
+    "disponibilites_exclusives", "modules_non_dispenses", "compacter_journee", "projets_modules", "premiere_semaine_fi", "journee_a_une_seance", "journee_etudiant", "debuts_alternants", "journee_etiree",
 )
 NB_CRENEAUX = 6
 
@@ -803,6 +803,27 @@ def definir_poids_journee_a_une_seance(config_dir: Path, groupe: str, poids: int
 
     entree = None if poids is None else {"poids": valider(poids)}
     _remplacer(config_dir, "journee_a_une_seance", groupe, entree, par)
+
+
+# ── Journée étirée d'un enseignant ───────────────────────────────────
+
+
+def poids_journee_etiree(config_dir: Path) -> dict[str, int]:
+    """Le poids saisi, par groupe de semestres (cf.
+    `solver/journee_enseignant.py`)."""
+    return {
+        str(a["groupe"]): a["poids"]
+        for a in _lire(config_dir)["journee_etiree"]["ajouts"]
+        if a.get("groupe") and isinstance(a.get("poids"), int) and not isinstance(a.get("poids"), bool)
+    }
+
+
+def definir_poids_journee_etiree(config_dir: Path, groupe: str, poids: int | None, par: str) -> None:
+    """Remplace le poids saisi pour ce groupe ; `None` : celui d'origine."""
+    from cal_iut.solver.journee_enseignant import valider
+
+    entree = None if poids is None else {"poids": valider(poids)}
+    _remplacer(config_dir, "journee_etiree", groupe, entree, par)
 
 
 # ── Journée des étudiants ────────────────────────────────────────────

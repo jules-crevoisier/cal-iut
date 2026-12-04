@@ -102,6 +102,7 @@ from cal_iut.solver.objectives import (
     add_edge_slot_penalties,
     add_intra_day_gap_penalties,
     add_journee_a_une_seance_penalties,
+    add_journee_etiree_penalties,
     add_midday_fill_penalties,
     add_sae_supervisor_soft_penalties,
     add_teacher_monthly_clustering_penalties,
@@ -2704,6 +2705,16 @@ def solve_week_detail(
     objective_terms += add_journee_a_une_seance_penalties(
         model, week_sessions, session_starts, num_weeks,
         poids_du_semestre(next((s.semestre for s in week_sessions), None)),
+    )
+
+    # Pas de journée étirée (8 h, 9 h 30 puis 17 h) : chaque créneau vide au-delà
+    # du premier coûte, pour tous sauf ceux qui ont déjà la journée compacte.
+    from cal_iut.solver.journee_enseignant import poids_etiree_du_semestre
+
+    objective_terms += add_journee_etiree_penalties(
+        model, week_sessions, session_starts, num_weeks,
+        poids_etiree_du_semestre(next((s.semestre for s in week_sessions), None)),
+        exclus=compacts,
     )
 
     if salles_rares_locales and num_weeks == 1:
