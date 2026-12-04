@@ -16,6 +16,7 @@ import {
   lancerGeneration,
   logout,
   setBrouillonEnRelecture,
+  setRelecturePartagee,
   supprimerBrouillon,
 } from "./client";
 
@@ -34,7 +35,21 @@ function stubFetch() {
 describe("relecture d'un brouillon", () => {
   afterEach(() => {
     setBrouillonEnRelecture(null);
+    setRelecturePartagee(null);
     vi.unstubAllGlobals();
+  });
+
+  it("lit le brouillon partagé quand la page vient d'un lien de relecture", async () => {
+    const appels = stubFetch();
+    setRelecturePartagee("jeton/partagé");
+
+    await fetchAppState();
+    await fetchTimetable({ teacher_code: "RDE" });
+
+    expect(appels.map((a) => a.url.replace(/^.*?\/relecture/, "/relecture"))).toEqual([
+      "/relecture/jeton%2Fpartag%C3%A9/app-state",
+      "/relecture/jeton%2Fpartag%C3%A9/timetable?teacher_code=RDE",
+    ]);
   });
 
   it("lit le planning, les placements et les doublons du brouillon", async () => {

@@ -61,3 +61,18 @@ export function BandeauBrouillon({ libelle, onQuitter }: { libelle: string | nul
     </div>
   );
 }
+
+/** Lien de relecture donné aux enseignants (04/12/2026) : ce qu'ils voient
+ *  n'est pas l'emploi du temps en service, et doit le dire sans détour. */
+export function BandeauRelecturePartagee({ libelle }: { libelle: string | null }) {
+  return (
+    <div className="banner banner--warn bandeau-panne no-print" role="status">
+      <FileClock size={16} className="bandeau-icone" aria-hidden="true" />
+      <span className="bandeau-texte">
+        <strong>Version de travail{libelle ? ` : ${libelle}` : ""}.</strong> Cet emploi du temps est en cours de
+        préparation et peut encore changer. Il vous est montré pour relecture : signalez ce qui ne va pas au
+        responsable des emplois du temps.
+      </span>
+    </div>
+  );
+}
