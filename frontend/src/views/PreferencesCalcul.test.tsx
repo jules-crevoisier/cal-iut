@@ -11,7 +11,8 @@ const BASE = {
   verrouille: null,
   premiere_semaine_fi: 0,
   journee_a_une_seance: 60,
-  origine: { premiere_semaine_fi: 0, journee_a_une_seance: 60 },
+  journee_etiree: 40,
+  origine: { premiere_semaine_fi: 0, journee_a_une_seance: 60, journee_etiree: 40 },
   lundis: ["2027-02-01", "2027-02-08", "2027-02-15"],
   poids_maxi: 300,
   personnalise: false,
@@ -43,7 +44,7 @@ describe("Début des cours et journées des enseignants", () => {
     render(<PreferencesCalcul groupe="even" onModifie={onModifie} />);
     expect(
       await screen.findByText(
-        /Cours dès le lundi 1er février 2027, journées à une seule séance évitées \(valeurs d’origine\)/,
+        /Cours dès le lundi 1er février 2027, journées à une seule séance évitées, journées étirées évitées \(valeurs d’origine\)/,
       ),
     ).toBeInTheDocument();
     const bouton = screen.getByRole("button", { name: "Enregistrer ces préférences" });
@@ -60,7 +61,30 @@ describe("Début des cours et journées des enseignants", () => {
     await waitFor(() => expect(onModifie).toHaveBeenCalled());
     const envoi = appels.find((a) => a.init?.method === "PUT")!;
     expect(envoi.url).toContain("/generations/preferences/even");
-    expect(JSON.parse(String(envoi.init?.body))).toEqual({ premiere_semaine_fi: 1, journee_a_une_seance: 0 });
+    expect(JSON.parse(String(envoi.init?.body))).toEqual({
+      premiere_semaine_fi: 1,
+      journee_a_une_seance: 0,
+      journee_etiree: 40,
+    });
+  });
+
+  it("règle le poids des journées étirées", async () => {
+    const appels = stubFetch(BASE);
+    render(<PreferencesCalcul groupe="even" onModifie={() => undefined} />);
+    const champ = await screen.findByLabelText("Poids des journées étirées");
+    const bouton = screen.getByRole("button", { name: "Enregistrer ces préférences" });
+    fireEvent.change(champ, { target: { value: "301" } });
+    expect(bouton).toBeDisabled(); // hors bornes
+    fireEvent.change(champ, { target: { value: "80" } });
+    expect(screen.getByText(/de 0 à 300 \(origine : 40\)/)).toBeInTheDocument();
+    fireEvent.click(bouton);
+    await waitFor(() => expect(appels.some((a) => a.init?.method === "PUT")).toBe(true));
+    const envoi = appels.find((a) => a.init?.method === "PUT")!;
+    expect(JSON.parse(String(envoi.init?.body))).toEqual({
+      premiere_semaine_fi: 0,
+      journee_a_une_seance: 60,
+      journee_etiree: 80,
+    });
   });
 
   it("ne propose plus de modifier un semestre en service", async () => {

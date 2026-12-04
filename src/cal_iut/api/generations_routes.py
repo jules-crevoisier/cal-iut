@@ -1366,6 +1366,9 @@ def revenir_aux_plafonds_d_origine(groupe: str, request: Request) -> dict:
 class PreferencesRequest(BaseModel):
     premiere_semaine_fi: int
     journee_a_une_seance: int
+    # Absent : le poids en place est gardé (un écran pas encore rechargé
+    # n'envoie pas ce champ, il ne doit pas remettre la valeur d'origine).
+    journee_etiree: int | None = None
 
 
 def _preferences(groupe: str) -> dict:
@@ -1389,16 +1392,19 @@ def _preferences(groupe: str) -> dict:
         "verrouille": motif,
         "premiere_semaine_fi": premiere_semaine.premiere_semaine_fi_du_groupe(groupe, config),
         "journee_a_une_seance": journee_enseignant.poids_du_groupe(groupe, config),
+        "journee_etiree": journee_enseignant.poids_etiree_du_groupe(groupe, config),
         "origine": {
             "premiere_semaine_fi": premiere_semaine.ORIGINE[groupe],
             "journee_a_une_seance": journee_enseignant.ORIGINE,
+            "journee_etiree": journee_enseignant.ORIGINE_ETIREE,
         },
         # Lundi de chaque semaine proposable : à l'écran on choisit une date,
         # pas un numéro de semaine du calcul.
         "lundis": lundis,
         "poids_maxi": journee_enseignant.MAXI,
         "personnalise": groupe in reglages.premiere_semaine_fi(config)
-        or groupe in reglages.poids_journee_a_une_seance(config),
+        or groupe in reglages.poids_journee_a_une_seance(config)
+        or groupe in reglages.poids_journee_etiree(config),
     }
 
 
@@ -1412,7 +1418,8 @@ def preferences_du_calcul(groupe: str) -> dict:
 @router.put("/preferences/{groupe}")
 def regler_les_preferences(groupe: str, body: PreferencesRequest, request: Request) -> dict:
     """Première semaine de cours des étudiants en formation initiale, et
-    poids de la préférence « pas de journée d'enseignant à une seule séance »."""
+    poids des préférences « pas de journée d'enseignant à une seule séance »
+    et « pas de journée d'enseignant étirée »."""
     from cal_iut.ingestion import reglages
     from cal_iut.solver import journee_enseignant, premiere_semaine
 
@@ -1421,6 +1428,7 @@ def regler_les_preferences(groupe: str, body: PreferencesRequest, request: Reque
     try:
         semaine = premiere_semaine.valider(body.premiere_semaine_fi)
         poids = journee_enseignant.valider(body.journee_a_une_seance)
+        etiree = None if body.journee_etiree is None else journee_enseignant.valider(body.journee_etiree)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if semaine >= len(_preferences(groupe)["lundis"]):
@@ -1432,6 +1440,10 @@ def regler_les_preferences(groupe: str, body: PreferencesRequest, request: Reque
     reglages.definir_poids_journee_a_une_seance(
         config, groupe, None if poids == journee_enseignant.ORIGINE else poids, par
     )
+    if etiree is not None:
+        reglages.definir_poids_journee_etiree(
+            config, groupe, None if etiree == journee_enseignant.ORIGINE_ETIREE else etiree, par
+        )
     return _preferences(groupe)
 
 
@@ -1443,6 +1455,7 @@ def revenir_aux_preferences_d_origine(groupe: str, request: Request) -> dict:
     config = taches.RACINE / "data" / "config"
     reglages.definir_premiere_semaine_fi(config, groupe, None, _auteur(request))
     reglages.definir_poids_journee_a_une_seance(config, groupe, None, _auteur(request))
+    reglages.definir_poids_journee_etiree(config, groupe, None, _auteur(request))
     return _preferences(groupe)
 
 
