@@ -382,7 +382,10 @@ _PUBLIC_PATHS = frozenset({
 # donc être testée avant lui. Seul cas à ce jour : le pixel de suivi
 # d'ouverture des mails, chargé par le client mail de l'enseignant, qui ne
 # peut par nature présenter aucune session ni aucun lien perso.
-_PUBLIC_PREFIXES = ("/mcp", "/mail/pixel/")
+# `/relecture/<jeton>/` (04/12/2026) : le brouillon partagé avec les
+# enseignants. Le jeton tiré au hasard fait l'accès, vérifié par la route
+# (`api/relecture.py`), qui ne sert que la version publique du planning.
+_PUBLIC_PREFIXES = ("/mcp", "/mail/pixel/", "/relecture/")
 
 # Seules routes qu'un lien personnel public (`?t=`, sans compte) peut lire —
 # exactement ce qu'appellent les vues publiques du frontend (`mode=prof|
@@ -7821,6 +7824,11 @@ app.include_router(_router_generations)
 from cal_iut.api.brouillons import router as _router_brouillons
 
 app.include_router(_router_brouillons)
+
+# Lien de relecture d'un brouillon pour les enseignants (04/12/2026).
+from cal_iut.api.relecture import router as _router_relecture  # noqa: E402
+
+app.include_router(_router_relecture)
 
 # Réglages du quotidien saisis depuis l'interface (lot 6, 16/11/2026).
 from cal_iut.api.reglages_routes import router as _router_reglages  # noqa: E402

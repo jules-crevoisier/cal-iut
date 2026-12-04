@@ -73,6 +73,10 @@ export interface Route {
    * démarrage (App.tsx) pour être rejoué en paramètre de requête sur
    * chaque appel API (`api/client.ts::setAccessToken`). */
   t: string;
+  /** Jeton d'un lien de relecture (04/12/2026, cf. `api/relecture.py`) : la
+   * page publique montre le brouillon partagé avec les enseignants à la
+   * place du planning en service. */
+  relecture: string;
   /** Parcours à pré-sélectionner en Vue Promo (retour utilisateur
    * 05/09/2026 : chercher un groupe CM et cliquer dessus n'affichait QUE
    * les CM, sans pouvoir choisir les TD de la même promo). Posé par la
@@ -111,6 +115,7 @@ const EMPTY_ROUTE: Route = {
   jour: null,
   mode: "",
   t: "",
+  relecture: "",
   compte: "",
   statut: "",
   token: "",
@@ -169,6 +174,7 @@ function readHash(): Route {
     jour: params.get("jour") !== null ? Number(params.get("jour")) : null,
     mode: (params.get("mode") as Route["mode"]) || "",
     t: params.get("t") || "",
+    relecture: params.get("relecture") || "",
     compte: (params.get("compte") as RouteCompte) || "",
     statut: (params.get("statut") as Route["statut"]) || "",
     token: params.get("token") || "",

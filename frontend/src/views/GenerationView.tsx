@@ -19,7 +19,9 @@ import {
   annulerGeneration,
   lancerGeneration,
   lireGeneration,
+  arreterPartageBrouillon,
   listBrouillons,
+  partagerBrouillon,
   listGenerations,
   publierBrouillon,
   recupererDepuisMmiPrevi,
@@ -39,6 +41,7 @@ import {
   type StatutGeneration,
 } from "../api/client";
 import { ActionsDePage } from "../components/TopBar";
+import { buildLink } from "../hooks/useHashRoute";
 import { DatesSae } from "./DatesSae";
 import { PeriodeDesCours } from "./PeriodeDesCours";
 import { CoursHorsMaquette } from "./CoursHorsMaquette";
@@ -676,6 +679,46 @@ export function GenerationView({
     }
   };
 
+  // Lien de relecture pour les enseignants (04/12/2026) : un seul par
+  // semestre, qui suit le brouillon partagé en dernier.
+  const partager = async (b: RunResume) => {
+    setEnvoi(true);
+    setErreur(null);
+    try {
+      await partagerBrouillon(b.run_id);
+      setMessage(`Le lien de relecture montre maintenant le brouillon n° ${b.run_id}. Copiez-le ci-dessous pour l’envoyer aux enseignants.`);
+      await recharger();
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Le partage a échoué");
+    } finally {
+      setEnvoi(false);
+    }
+  };
+
+  const arreterPartage = async (b: RunResume) => {
+    if (!window.confirm(`Arrêter le partage du brouillon n° ${b.run_id} ? Le lien déjà envoyé aux enseignants ne fonctionnera plus.`)) return;
+    setEnvoi(true);
+    setErreur(null);
+    try {
+      await arreterPartageBrouillon(b.run_id);
+      setMessage("Partage arrêté : le lien ne fonctionne plus.");
+      await recharger();
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "L’arrêt du partage a échoué");
+    } finally {
+      setEnvoi(false);
+    }
+  };
+
+  const copierLien = async (lien: string) => {
+    try {
+      await navigator.clipboard.writeText(lien);
+      setMessage("Lien copié.");
+    } catch {
+      setErreur("Copie impossible : sélectionnez le lien et copiez-le à la main.");
+    }
+  };
+
   const supprimer = async (b: RunResume) => {
     if (!window.confirm(`Supprimer le brouillon n° ${b.run_id} ? Il faudra relancer une génération pour en avoir un autre.`)) return;
     setEnvoi(true);
@@ -918,6 +961,34 @@ export function GenerationView({
             </h2>
             <span className="carte-tete-note">à relire dans les vues habituelles, sans rien changer au planning en service</span>
           </div>
+          {brouillons
+            .filter((b) => b.partage)
+            .map((b) => {
+              const lien = buildLink({ vue: "promo", mode: "promo", t: "relecture", relecture: b.partage ?? "" });
+              return (
+                <div key={b.run_id} className="generation-partage">
+                  <label htmlFor={`generation-partage-${b.run_id}`}>
+                    <strong>Lien de relecture pour les enseignants</strong> (brouillon n° {b.run_id}, {b.libelle}). Sans
+                    compte, en lecture seule : tout le planning, et le leur en choisissant leur nom.
+                  </label>
+                  <span className="generation-partage-ligne">
+                    <input
+                      id={`generation-partage-${b.run_id}`}
+                      type="text"
+                      readOnly
+                      value={lien}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                    <button type="button" className="btn btn--sm btn--primary" onClick={() => void copierLien(lien)}>
+                      Copier
+                    </button>
+                    <button type="button" className="btn btn--sm" disabled={envoi} onClick={() => void arreterPartage(b)}>
+                      Arrêter le partage
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
           <table className="ref generation-historique">
             <thead>
               <tr>
@@ -959,6 +1030,17 @@ export function GenerationView({
                       >
                         Publier
                       </button>
+                      {!b.partage && b.groupe !== null && (
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          disabled={envoi}
+                          title="Créer un lien en lecture seule à envoyer aux enseignants"
+                          onClick={() => void partager(b)}
+                        >
+                          Partager aux enseignants
+                        </button>
+                      )}
                       <button type="button" className="btn btn--sm" disabled={envoi} onClick={() => void supprimer(b)}>
                         Supprimer
                       </button>

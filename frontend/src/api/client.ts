@@ -169,8 +169,17 @@ export function getBrouillonEnRelecture(): number | null {
 export const MESSAGE_RELECTURE =
   "Vous relisez un brouillon : rien n’est modifiable ici. Quittez la relecture pour modifier le planning en service.";
 
+// Lien de relecture donné aux enseignants (04/12/2026, cf. api/relecture.py) :
+// la page publique lit le brouillon partagé à la place du planning en service.
+let relecturePartagee: string | null = null;
+
+export function setRelecturePartagee(jeton: string | null): void {
+  relecturePartagee = jeton || null;
+}
+
 /** Chemin d'une lecture du planning : celui du brouillon en relecture. */
 function cheminPlanning(chemin: string): string {
+  if (relecturePartagee !== null) return `/relecture/${encodeURIComponent(relecturePartagee)}${chemin}`;
   return brouillonEnRelecture === null ? chemin : `/brouillons/${brouillonEnRelecture}${chemin}`;
 }
 
@@ -1556,6 +1565,8 @@ export interface RunResume {
   libelle: string;
   cree_le: string | null;
   placements: number;
+  /** Jeton du lien de relecture donné aux enseignants, s'il est partagé. */
+  partage?: string | null;
 }
 
 export interface BrouillonsReponse {
@@ -1577,6 +1588,15 @@ export interface PublicationReponse {
 /** Met un brouillon en service (`POST /brouillons/{id}/publier`). */
 export async function publierBrouillon(runId: number): Promise<PublicationReponse> {
   return request<PublicationReponse>(`/brouillons/${runId}/publier`, { method: "POST" });
+}
+
+/** Crée (ou déplace sur ce brouillon) le lien de relecture des enseignants. */
+export async function partagerBrouillon(runId: number): Promise<{ jeton: string }> {
+  return request<{ jeton: string }>(`/brouillons/${runId}/partage`, { method: "POST" });
+}
+
+export async function arreterPartageBrouillon(runId: number): Promise<void> {
+  await request<unknown>(`/brouillons/${runId}/partage`, { method: "DELETE" });
 }
 
 export async function supprimerBrouillon(runId: number): Promise<void> {

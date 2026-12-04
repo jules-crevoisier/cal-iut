@@ -181,7 +181,14 @@ def controle_des_enseignants_repris(racine: Path, groupe: str) -> list[dict]:
     from cal_iut.ingestion import mmi_previ
 
     infos = mmi_previ.etat_de_la_copie(racine, groupe) or {}
-    repris = [r for r in infos.get("enseignants_repris") or [] if isinstance(r, dict)]
+    from cal_iut.ingestion import reglages
+
+    # Un module mis de côté (« modules non dispensés ») n'est plus placé du tout.
+    non_dispenses = set(reglages.modules_non_dispenses(racine / "data" / "config"))
+    repris = [
+        r for r in infos.get("enseignants_repris") or []
+        if isinstance(r, dict) and str(r.get("code") or "").upper() not in non_dispenses
+    ]
     if not repris:
         return []
     return [{
