@@ -58,10 +58,17 @@ def _resume(run: PlanningRun, placements: int) -> dict[str, object]:
 
 def lister() -> dict[str, object]:
     """Ce que montre l'écran : les brouillons, et ce qui est en service."""
+    from cal_iut.api import relecture
+
     repo = get_repo()
     service = get_state()
+    partages = relecture.partages()
     return {
-        "brouillons": [_resume(run, nombre) for run, nombre in repo.brouillons()],
+        # `partage` : le jeton du lien de relecture donné aux enseignants, ou rien.
+        "brouillons": [
+            {**_resume(run, nombre), "partage": (partages.get(run.id) or {}).get("jeton")}
+            for run, nombre in repo.brouillons()
+        ],
         "en_service": [
             {
                 **_resume(run, nombre),
@@ -222,8 +229,11 @@ def oublier() -> None:
 
 
 def supprimer(run_id: int) -> None:
+    from cal_iut.api import relecture
+
     if not get_repo().supprimer_brouillon(run_id):
         raise BrouillonIntrouvable(run_id)
+    relecture.arreter(run_id)
     oublier()
 
 
@@ -378,7 +388,7 @@ def importer(
 
 # ── Routes (administrateurs) ───────────────────────────────────────────
 
-from fastapi import APIRouter, Depends, HTTPException, Response  # noqa: E402
+from fastapi import APIRouter, Depends, HTTPException, Request, Response  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 from cal_iut.api import accounts  # noqa: E402
@@ -480,6 +490,28 @@ def publier_brouillon(run_id: int) -> dict[str, object]:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/{run_id}/partage", status_code=201)
+def partager_brouillon(run_id: int, request: Request) -> dict[str, object]:
+    """Crée le lien de relecture à donner aux enseignants (cf.
+    `api/relecture.py`). Le lien déjà donné pour ce groupe de semestres est
+    gardé : il montre désormais ce brouillon."""
+    from cal_iut.api import relecture
+
+    run = get_repo().get_brouillon(run_id)
+    groupe = groupe_du_run(run) if run is not None else None
+    if run is None or groupe is None:
+        raise HTTPException(404, "Ce brouillon n'existe pas ou a déjà été publié.")
+    par = getattr(getattr(request.state, "user", None), "email", None) or "administrateur"
+    return relecture.partager(run_id, groupe, par)
+
+
+@router.delete("/{run_id}/partage")
+def arreter_le_partage(run_id: int) -> dict[str, object]:
+    from cal_iut.api import relecture
+
+    return {"arrete": relecture.arreter(run_id)}
 
 
 @router.delete("/{run_id}")

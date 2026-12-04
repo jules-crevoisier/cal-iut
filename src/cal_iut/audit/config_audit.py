@@ -48,10 +48,16 @@ def _missing_course(
     *,
     ou: str,
     regle: str,
+    non_dispenses: frozenset[str] = frozenset(),
 ) -> bool:
-    """Retourne True si le cours est introuvable (et signale)."""
+    """Retourne True si le cours est introuvable (et signale).
+
+    Un module mis de côté par le réglage « modules non dispensés » n'a plus
+    de cours : ses règles attendent son retour, ce n'est pas une erreur."""
     if (code.upper(), semestre) in index:
         return False
+    if code.upper() in non_dispenses:
+        return True
     same_code = sorted({sem for c, sem in index if c == code.upper()})
     if same_code:
         report.add(Finding(
@@ -84,16 +90,21 @@ def audit_config(
 ) -> None:
     index = _course_index(courses)
     yaml_ref = "data/config/course_scheduling_rules.yaml"
+    from cal_iut.ingestion import reglages
+
+    non_dispenses = frozenset(reglages.modules_non_dispenses(config_dir))
 
     # --- Démarrage minimum / borne de fin ---
     min_rules = load_course_min_week_rules(config_dir)
     max_rules = load_course_max_week_rules(config_dir)
     for rule in min_rules:
         _missing_course(report, index, rule.course_code, rule.semestre,
-                        ou=f"{yaml_ref} > min_week_rules", regle="min_week_rules")
+                        ou=f"{yaml_ref} > min_week_rules", regle="min_week_rules",
+                        non_dispenses=non_dispenses)
     for rule in max_rules:
         _missing_course(report, index, rule.course_code, rule.semestre,
-                        ou=f"{yaml_ref} > max_week_rules", regle="max_week_rules")
+                        ou=f"{yaml_ref} > max_week_rules", regle="max_week_rules",
+                        non_dispenses=non_dispenses)
 
     mins = {(r.course_code.upper(), r.semestre): r.min_week for r in min_rules}
     for rule in max_rules:
@@ -124,7 +135,7 @@ def audit_config(
     for rule in windows:
         ou = f"{yaml_ref} > session_date_windows > {rule.course_code}"
         if _missing_course(report, index, rule.course_code, rule.semestre,
-                           ou=ou, regle="session_date_windows"):
+                           ou=ou, regle="session_date_windows", non_dispenses=non_dispenses):
             continue
         course = index[(rule.course_code.upper(), rule.semestre)]
         if rule.only_dates:
@@ -175,6 +186,8 @@ def audit_config(
     # --- Blocs de séances collées ---
     for rule in load_double_sessions(config_dir):
         matches = [c for c in courses if c.code.upper() == rule.course_code.upper()]
+        if not matches and rule.course_code.upper() in non_dispenses:
+            continue
         if not matches:
             report.add(Finding(
                 Severity.ERREUR, "config.cours_inexistant",
@@ -207,7 +220,7 @@ def audit_config(
     for rule in load_course_teacher_orders(config_dir):
         ou = f"{yaml_ref} > teacher_order_rules > {rule.course_code}"
         if _missing_course(report, index, rule.course_code, rule.semestre,
-                           ou=ou, regle="teacher_order_rules"):
+                           ou=ou, regle="teacher_order_rules", non_dispenses=non_dispenses):
             continue
         course = index[(rule.course_code.upper(), rule.semestre)]
         connus = {b.teacher.code.upper() for b in course.profs} | {course.lead.code.upper()}
@@ -223,7 +236,7 @@ def audit_config(
     for rule in load_teacher_distributions(config_dir):
         ou = f"{yaml_ref} > teacher_distribution > {rule.course_code}"
         if _missing_course(report, index, rule.course_code, rule.semestre,
-                           ou=ou, regle="teacher_distribution"):
+                           ou=ou, regle="teacher_distribution", non_dispenses=non_dispenses):
             continue
         course = index[(rule.course_code.upper(), rule.semestre)]
         connus = {b.teacher.code.upper() for b in course.profs} | {course.lead.code.upper()}
@@ -242,7 +255,8 @@ def audit_config(
     # --- SAE planifiées par le solveur ---
     for code, semestre in sorted(load_solver_scheduled_sae(config_dir)):
         if _missing_course(report, index, code, semestre,
-                           ou=f"{yaml_ref} > solver_scheduled_sae", regle="solver_scheduled_sae"):
+                           ou=f"{yaml_ref} > solver_scheduled_sae", regle="solver_scheduled_sae",
+                           non_dispenses=non_dispenses):
             continue
         if not code.upper().startswith("WS"):
             report.add(Finding(
@@ -315,6 +329,8 @@ def audit_config(
         duos = []
     for duo in duos:
         for code in duo.course_codes:
+            if code.upper() in non_dispenses:
+                continue
             if not any(c.code.upper() == code.upper() for c in courses):
                 report.add(Finding(
                     Severity.ERREUR, "config.cours_inexistant",

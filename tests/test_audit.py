@@ -88,6 +88,22 @@ def test_regle_sur_un_cours_inexistant_est_signalee(tmp_path: Path):
     assert "WR9999" in trouve[0].message
 
 
+def test_regle_d_un_module_non_dispense_n_est_pas_une_erreur(tmp_path: Path):
+    """WR403D mis de côté faute d'enseignant (04/12/2026) : sa règle de
+    période attend son retour, elle ne doit pas empêcher de générer."""
+    from cal_iut.ingestion import reglages
+
+    (tmp_path / "course_scheduling_rules.yaml").write_text(
+        "min_week_rules:\n  - course_code: WR9999\n    semestre: S1\n    min_week: 3\n",
+        encoding="utf-8",
+    )
+    reglages.ajouter_module_non_dispense(tmp_path, "WR9999", "Pas d'enseignant", "test")
+    report = AuditReport()
+    audit_config(tmp_path, [_course("WR119")], build_default_calendar_2026_2027(), report)
+
+    assert not _checks(report, "config.cours_inexistant")
+
+
 def test_bon_semestre_mais_mauvais_cours_donne_un_message_distinct(tmp_path: Path):
     (tmp_path / "course_scheduling_rules.yaml").write_text(
         "max_week_rules:\n  - course_code: WR119\n    semestre: S3\n    max_week: 10\n",

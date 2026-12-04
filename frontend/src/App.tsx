@@ -20,10 +20,11 @@ import {
   fetchVersion,
   logout,
   setAccessToken,
+  setRelecturePartagee,
 } from "./api/client";
 import type { EtatSante, MoiResponse } from "./api/client";
 import { AccountPendingGate } from "./components/AccountPendingGate";
-import { BandeauBrouillon, BandeauPanne, BandeauServeurDegrade } from "./components/BandeauPanne";
+import { BandeauBrouillon, BandeauPanne, BandeauRelecturePartagee, BandeauServeurDegrade } from "./components/BandeauPanne";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { DayStrip, todayIndex } from "./components/DayStrip";
 import { DiffPanel } from "./components/DiffPanel";
@@ -229,7 +230,8 @@ export function App() {
   // fetches initiaux ci-dessous partiraient sans lui.
   useEffect(() => {
     setAccessToken(route.t || null);
-  }, [route.t]);
+    setRelecturePartagee(route.relecture || null);
+  }, [route.t, route.relecture]);
 
   // Lien public (`?t=`, readOnlyTarget) : le serveur ne sert plus que les
   // lectures des vues publiques (`/meta`, `/app-state`, `/timetable`,
@@ -827,6 +829,7 @@ export function App() {
 
           {panne && <BandeauPanne onReessayer={reessayer} />}
           {estAdmin && sante?.status === "degraded" && <BandeauServeurDegrade detail={sante.detail} />}
+          {lienPublic && route.relecture && <BandeauRelecturePartagee libelle={appPayload?.brouillon?.libelle ?? null} />}
           {brouillon !== null && (
             <BandeauBrouillon
               libelle={appPayload?.brouillon?.run_id === brouillon ? appPayload.brouillon.libelle : null}
