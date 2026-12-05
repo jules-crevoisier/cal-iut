@@ -6,6 +6,10 @@
  * une semaine d'accueil, pas en février), et l'importance donnée au fait de
  * ne pas faire venir un enseignant pour une seule séance. Ils se règlent
  * ici, par semestre.
+ *
+ * 04/12/2026 : troisième choix, les journées étirées. Retour de Kyllian
+ * Bresson sur le planning du semestre pair, où un enseignant avait cours à
+ * 8 h puis à 17 h le même jour.
  */
 import { useEffect, useState } from "react";
 
@@ -46,7 +50,11 @@ export function PreferencesCalcul({
 
   const recevoir = (r: PreferencesCalculReponse) => {
     setDonnees(r);
-    setSaisie({ premiere_semaine_fi: r.premiere_semaine_fi, journee_a_une_seance: r.journee_a_une_seance });
+    setSaisie({
+      premiere_semaine_fi: r.premiere_semaine_fi,
+      journee_a_une_seance: r.journee_a_une_seance,
+      journee_etiree: r.journee_etiree,
+    });
   };
 
   useEffect(() => {
@@ -69,11 +77,10 @@ export function PreferencesCalcul({
   const verrouille = donnees.verrouille !== null;
   const change =
     saisie.premiere_semaine_fi !== donnees.premiere_semaine_fi ||
-    saisie.journee_a_une_seance !== donnees.journee_a_une_seance;
-  const valide =
-    Number.isInteger(saisie.journee_a_une_seance) &&
-    saisie.journee_a_une_seance >= 0 &&
-    saisie.journee_a_une_seance <= donnees.poids_maxi;
+    saisie.journee_a_une_seance !== donnees.journee_a_une_seance ||
+    saisie.journee_etiree !== donnees.journee_etiree;
+  const poidsValide = (poids: number) => Number.isInteger(poids) && poids >= 0 && poids <= donnees.poids_maxi;
+  const valide = poidsValide(saisie.journee_a_une_seance) && poidsValide(saisie.journee_etiree);
   const lundi = donnees.lundis[donnees.premiere_semaine_fi];
 
   const agir = async (action: () => Promise<PreferencesCalculReponse>) => {
@@ -98,6 +105,7 @@ export function PreferencesCalcul({
           {donnees.journee_a_une_seance === 0
             ? "journées à une seule séance acceptées"
             : "journées à une seule séance évitées"}
+          {donnees.journee_etiree === 0 ? ", journées étirées acceptées" : ", journées étirées évitées"}
           {donnees.personnalise ? "" : " (valeurs d’origine)"}
         </span>
       </summary>
@@ -111,6 +119,11 @@ export function PreferencesCalcul({
         C’est une préférence, pas une interdiction : plus le poids est élevé, plus elle passe avant le
         reste. Un trou dans la journée des étudiants pèse {POIDS_D_UN_TROU}. À 0, la préférence est
         coupée.
+      </p>
+      <p className="muted">
+        Il évite aussi les journées étirées : un enseignant qui a cours tôt le matin puis en fin
+        d’après-midi, avec plusieurs créneaux vides entre les deux. Un seul créneau vide est accepté
+        (la pause de midi), chaque créneau vide de plus dans la journée compte pour ce poids.
       </p>
       {donnees.verrouille && <p className="muted">{donnees.verrouille}</p>}
       {erreur && (
@@ -159,6 +172,24 @@ export function PreferencesCalcul({
                 {saisie.journee_a_une_seance === 0 ? "coupée" : `de 0 à ${donnees.poids_maxi}`}
                 {saisie.journee_a_une_seance !== donnees.origine.journee_a_une_seance &&
                   ` (origine : ${donnees.origine.journee_a_une_seance})`}
+              </span>
+            </span>
+          </label>
+          <label>
+            Éviter les journées étirées des enseignants (poids)
+            <span className="plafonds-champ">
+              <input
+                type="number"
+                min={0}
+                max={donnees.poids_maxi}
+                value={Number.isFinite(saisie.journee_etiree) ? saisie.journee_etiree : ""}
+                aria-label="Poids des journées étirées"
+                onChange={(e) => setSaisie({ ...saisie, journee_etiree: e.target.valueAsNumber })}
+              />
+              <span className="muted">
+                {saisie.journee_etiree === 0 ? "coupée" : `de 0 à ${donnees.poids_maxi}`}
+                {saisie.journee_etiree !== donnees.origine.journee_etiree &&
+                  ` (origine : ${donnees.origine.journee_etiree})`}
               </span>
             </span>
           </label>

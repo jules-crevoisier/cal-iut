@@ -1545,6 +1545,37 @@ def test_la_premiere_semaine_et_les_journees_a_une_seance_se_reglent_par_semestr
     assert poids_du_groupe("even", CONFIG) == 60
 
 
+def test_le_poids_des_journees_etirees_se_regle_par_semestre(admin, generations_isolees):
+    """04/12/2026 : la préférence « pas de journée d'enseignant étirée »
+    (PR 294) n'avait qu'une clé de réglage, sans écran."""
+    from cal_iut.solver.journee_enseignant import poids_etiree_du_groupe
+
+    depart = admin.get("/generations/preferences/even").json()
+    assert depart["journee_etiree"] == depart["origine"]["journee_etiree"] == 40
+    assert depart["personnalise"] is False
+
+    corps = {"premiere_semaine_fi": 0, "journee_a_une_seance": 60, "journee_etiree": 80}
+    reponse = admin.put("/generations/preferences/even", json=corps)
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["journee_etiree"] == 80 and reponse.json()["personnalise"] is True
+    assert poids_etiree_du_groupe("even", CONFIG) == 80 and poids_etiree_du_groupe("odd", CONFIG) == 40
+
+    # Un écran pas encore rechargé n'envoie pas ce champ : le poids reste.
+    admin.put("/generations/preferences/even", json={"premiere_semaine_fi": 0, "journee_a_une_seance": 60})
+    assert poids_etiree_du_groupe("even", CONFIG) == 80
+
+    for mauvais in (301, -1):
+        assert admin.put("/generations/preferences/even", json={**corps, "journee_etiree": mauvais}).status_code == 422
+    assert poids_etiree_du_groupe("even", CONFIG) == 80
+
+    # Revenir à la valeur d'origine efface le réglage.
+    reponse = admin.put("/generations/preferences/even", json={**corps, "journee_etiree": 40})
+    assert reglages.poids_journee_etiree(CONFIG) == {} and reponse.json()["personnalise"] is False
+
+    admin.put("/generations/preferences/even", json={**corps, "journee_etiree": 0})
+    assert admin.delete("/generations/preferences/even").json()["journee_etiree"] == 40
+
+
 def test_les_preferences_d_un_semestre_en_service_ne_se_modifient_pas(admin, generations_isolees, monkeypatch):
     from types import SimpleNamespace
 

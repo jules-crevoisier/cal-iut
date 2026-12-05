@@ -3085,6 +3085,8 @@ export interface PreferencesCalcul {
   premiere_semaine_fi: number;
   /** Poids de la préférence « pas de journée d'enseignant à une seule séance » (0 = coupée). */
   journee_a_une_seance: number;
+  /** Poids de la préférence « pas de journée d'enseignant étirée » (0 = coupée). */
+  journee_etiree: number;
 }
 
 export interface PreferencesCalculReponse extends PreferencesCalcul {
