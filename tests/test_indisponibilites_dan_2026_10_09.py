@@ -49,9 +49,17 @@ def _dan_fusionne():
 
 def test_les_six_dates_sont_declarees() -> None:
     dan, _ = _dan_fusionne()
-    regles = {r.date: sorted(r.slots) for r in dan.forbidden_date_slots}
+    # Les indisponibilités ajoutées depuis (ACD de mars 2027, tâche #46, strictes)
+    # sont vérifiées à part : ici, seules les six dates de la tâche #13.
+    regles = {r.date: sorted(r.slots) for r in dan.forbidden_date_slots if r.date <= "2026-12-31"}
     assert regles == ATTENDU
-    assert not any(r.stricte for r in dan.forbidden_date_slots)
+    assert not any(r.stricte for r in dan.forbidden_date_slots if r.date <= "2026-12-31")
+
+
+def test_acd_de_mars_2027_est_stricte() -> None:
+    dan, _ = _dan_fusionne()
+    acd = {r.date: sorted(r.slots) for r in dan.forbidden_date_slots if r.stricte}
+    assert acd == {d: TOUTE_LA_JOURNEE for d in ("2027-03-24", "2027-03-25", "2027-03-26")}
 
 
 def test_les_contraintes_existantes_sont_conservees() -> None:
