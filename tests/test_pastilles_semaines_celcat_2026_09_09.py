@@ -51,9 +51,9 @@ from cal_iut.celcat import instantane
 # Une semaine À VENIR : `semaines_celcat_passees` retire du balayage la
 # semaine en cours et les précédentes, et un test posé sur une semaine
 # passée passerait au vert sans que le balayage ne tourne.
-INDICE_PLANNING = 12
+INDICE_PLANNING = 16
 PASTILLE = INDICE_PLANNING + 1
-INDICE_CELCAT = 15
+INDICE_CELCAT = 21
 GROUPE_CELCAT = "BUT MMI S1 TD AB"
 
 

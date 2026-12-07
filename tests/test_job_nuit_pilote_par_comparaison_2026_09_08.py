@@ -44,8 +44,8 @@ from cal_iut.celcat import instantane
 # Une semaine À VENIR, jamais la semaine courante : `semaines_celcat_passees`
 # retire du balayage la semaine en cours, si bien qu'un test posé sur la
 # semaine 1 passait au vert sans que le balayage ne tourne — vert pour la
-# mauvaise raison. Semaine 12 du planning = lundi 2026-11-30 = indice 15.
-SEMAINE, INDICE = 12, 15
+# mauvaise raison. Semaine 16 du planning = lundi 2027-01-11 = indice 21.
+SEMAINE, INDICE = 16, 21
 GROUPE_CELCAT = "BUT MMI S1 TD AB"
 EVENT_ID = 1931666
 
