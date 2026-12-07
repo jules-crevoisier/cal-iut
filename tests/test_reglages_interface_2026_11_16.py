@@ -89,12 +89,12 @@ def test_retirer_une_reservation_du_depot_ne_touche_pas_au_fichier():
 
 
 def test_une_indisponibilite_saisie_s_ajoute_a_celles_de_l_enseignant():
-    avant = _regles("FLI")
+    avant = _regles("AFR")
     ajout = reglages.ajouter(
         CONFIG, "indisponibilites",
-        {"teacher_code": "FLI", "date": "2027-03-04", "slots": [0, 1, 2], "motif": "Colloque"}, "admin",
+        {"teacher_code": "AFR", "date": "2027-03-04", "slots": [0, 1, 2], "motif": "Colloque"}, "admin",
     )
-    assert _regles("FLI") == [*avant, ("2027-03-04", [0, 1, 2])]
+    assert _regles("AFR") == [*avant, ("2027-03-04", [0, 1, 2])]
     # Un enseignant absent du fichier du dépôt y gagne une entrée.
     reglages.ajouter(
         CONFIG, "indisponibilites",
@@ -102,10 +102,10 @@ def test_une_indisponibilite_saisie_s_ajoute_a_celles_de_l_enseignant():
     )
     assert _regles("ZZZ") == [("2027-03-05", [5])]
     # Retirer une règle livrée avec l'application.
-    assert reglages.retirer(CONFIG, "indisponibilites", "FLI|2026-09-03|12", livree=True)
-    assert _regles("FLI") == [("2027-03-04", [0, 1, 2])]
+    assert reglages.retirer(CONFIG, "indisponibilites", "AFR|2026-09-03|12", livree=True)
+    assert _regles("AFR") == [("2027-03-04", [0, 1, 2])]
     assert reglages.retirer(CONFIG, "indisponibilites", ajout["id"], livree=False)
-    assert _regles("FLI") == []
+    assert _regles("AFR") == []
 
 
 @pytest.mark.parametrize(

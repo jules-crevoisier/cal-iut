@@ -9,10 +9,19 @@ teachers:
 
   - teacher_code: KBR
     forbidden_slots: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]
+    forbidden_date_slots:
+      - date: "2027-01-28"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible toute la journée (tâche #47)"
+        stricte: true
     notes: ""
 
   - teacher_code: FLI
     forbidden_date_slots:
+      - date: "2027-01-28"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "Indisponible toute la journée (tâche #47)"
+        stricte: true
       - date: "2026-09-03"
         slots: [1, 2]
         note: "Pré-rentrée BUT2 FC alternants 9h30-12h30 (Prenom KBR, 26/08/2026)"
@@ -172,6 +181,18 @@ teachers:
 
   - teacher_code: RDE
     forbidden_date_slots:
+      - date: "2027-03-24"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "ACD à Castres les 25-26/03/2027 (tâche #46)"
+        stricte: true
+      - date: "2027-03-25"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "ACD à Castres les 25-26/03/2027 (tâche #46)"
+        stricte: true
+      - date: "2027-03-26"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "ACD à Castres les 25-26/03/2027 (tâche #46)"
+        stricte: true
       - date: "2026-11-04"
         slots: [0, 1, 2, 3, 4, 5]
         note: "Indisponibilité forte (demande du 22/09/2026)"
@@ -207,6 +228,18 @@ teachers:
 
   - teacher_code: DAN
     forbidden_date_slots:
+      - date: "2027-03-24"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "ACD à Castres les 25-26/03/2027 (tâche #46)"
+        stricte: true
+      - date: "2027-03-25"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "ACD à Castres les 25-26/03/2027 (tâche #46)"
+        stricte: true
+      - date: "2027-03-26"
+        slots: [0, 1, 2, 3, 4, 5]
+        note: "ACD à Castres les 25-26/03/2027 (tâche #46)"
+        stricte: true
       - date: "2026-10-15"
         slots: [2, 3, 4, 5]
         note: "Indisponible à partir de 11h00 (tâche #13, 06/10/2026)"
