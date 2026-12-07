@@ -97,10 +97,16 @@ def test_un_autre_enseignant_n_est_pas_concerne(etat, monkeypatch) -> None:
     bloquants, forcables = _conflits(etat, "2026-11-05", profs=("MRI",))
     assert not bloquants and not forcables
 
+# ACD de mars 2027 (tâche #46), ajoutée après la demande d'origine.
+ACD_2027 = {"2027-03-24", "2027-03-25", "2027-03-26"}
+
 
 def test_les_huit_dates_de_rde_sont_declarees_fortes() -> None:
     rde = next(t for t in load_teacher_availability(CONFIG) if t.teacher_code == "RDE")
-    fortes = {r.date for r in rde.forbidden_date_slots if r.stricte and r.slots == [0, 1, 2, 3, 4, 5]}
+    fortes = {
+        r.date for r in rde.forbidden_date_slots
+        if r.stricte and r.slots == [0, 1, 2, 3, 4, 5] and r.date not in ACD_2027
+    }
     assert fortes == set(DATES_FORTES)
 
 
@@ -112,7 +118,7 @@ def test_le_drapeau_survit_a_la_fusion_avec_la_feuille_officielle() -> None:
     officiel = TeacherAvailability(teacher_code="RDE", forbidden_slots=[(4, 0)])
     yaml_ = [t for t in load_teacher_availability(CONFIG) if t.teacher_code == "RDE"]
     fusion = next(t for t in merge_teacher_availability(yaml_, [officiel]) if t.teacher_code == "RDE")
-    assert sum(r.stricte for r in fusion.forbidden_date_slots) == len(DATES_FORTES)
+    assert sum(r.stricte for r in fusion.forbidden_date_slots if r.date not in ACD_2027) == len(DATES_FORTES)
 
 
 def test_creer_une_seance_de_rde_le_5_novembre_est_refuse_meme_en_forcant(client) -> None:  # noqa: F811
