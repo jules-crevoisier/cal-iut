@@ -318,8 +318,9 @@ def reglages_api(methode: str, chemin: str, corps: dict[str, Any] | None = None,
 
     from cal_iut.api.main import app
 
-    with TestClient(app) as client:
-        reponse = client.request(methode, chemin, json=corps if methode != "GET" else None, headers={"Authorization": entete})
+    # Sans `with` : pas de lifespan (le gestionnaire de sessions MCP ne se lance qu'une fois).
+    client = TestClient(app)
+    reponse = client.request(methode, chemin, json=corps if methode != "GET" else None, headers={"Authorization": entete})
     try:
         donnees: Any = _sans_mails(reponse.json())
     except ValueError:
