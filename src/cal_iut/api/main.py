@@ -399,6 +399,8 @@ _PUBLIC_PREFIXES = ("/mcp", "/mail/pixel/", "/relecture/")
 # une date, rien d'autre.
 _LIEN_PERSO_CHEMINS = frozenset({"/app-state", "/meta", "/timetable", "/api/v1/version"})
 _LIEN_PERSO_PREFIXES = ("/ics/",)
+_PLAFONNEES_PUBLIQUES = ("/ics/", "/relecture/", "/auth/confirm-email")
+_LIMITE_PUBLIC_IP = (600, 60.0)  # 600 requêtes / minute / IP
 
 
 def _lien_perso_autorise(request: Request) -> bool:
@@ -519,6 +521,17 @@ def _user_depuis_cle_api(request: Request) -> User | None:
 @app.middleware("http")
 async def require_auth(request: Request, call_next):
     path = request.url.path
+    # Routes publiques (flux .ics, liens de relecture, lien personnel `?t=`,
+    # confirmation d'email) : plafond par IP, large pour un IUT derrière une
+    # seule adresse mais qui coupe un moissonnage ou une énumération de
+    # codes. Le middleware ne convertit pas une HTTPException : on répond ici.
+    if path.startswith(_PLAFONNEES_PUBLIQUES) or (
+        _lien_perso_autorise(request) and request.query_params.get("t")
+    ):
+        try:
+            limiteur.limiteur.verifier(f"public:ip:{limiteur.ip_cliente(request)}", *_LIMITE_PUBLIC_IP)
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)
     if path.startswith(_PUBLIC_PREFIXES):
         return await call_next(request)
     if not path.startswith(_PROTECTED_PREFIXES):
@@ -731,6 +744,7 @@ class _FermerSessionsDb:
 # englobe le précédent : ses 403/429 portent aussi l'en-tête.
 app.add_middleware(anti_aspiration.AntiAspiration)
 app.add_middleware(anti_aspiration.EnTeteNoIndex)
+app.add_middleware(anti_aspiration.EnTetesSecurite)
 
 app.add_middleware(_FermerSessionsDb)
 

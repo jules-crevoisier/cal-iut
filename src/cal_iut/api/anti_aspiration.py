@@ -1123,6 +1123,41 @@ def _refus_acces(ip: str) -> None:
     )
 
 
+_EN_TETES_SECURITE: tuple[tuple[bytes, bytes], ...] = (
+    (b"x-content-type-options", b"nosniff"),
+    # Les liens publics portent un jeton dans le chemin (`/relecture/<jeton>/`,
+    # `/ics/...?t=`) : ne jamais le laisser partir dans un en-tête Referer.
+    (b"referrer-policy", b"no-referrer"),
+    (b"x-frame-options", b"SAMEORIGIN"),
+    (b"strict-transport-security", b"max-age=31536000"),
+)
+
+
+class EnTetesSecurite:
+    """En-têtes de sécurité sur toutes les réponses de l'API (passe de
+    sécurité du 09/12/2026) : ne remplace jamais un en-tête déjà posé par
+    une route (les images de tâche ont leur propre politique)."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def _send(message: dict) -> None:
+            if message.get("type") == "http.response.start":
+                entetes = list(message.get("headers") or [])
+                presents = {k.lower() for k, _ in entetes}
+                ajout = [(k, v) for k, v in _EN_TETES_SECURITE if k not in presents]
+                if ajout:
+                    message = {**message, "headers": entetes + ajout}
+            await send(message)
+
+        await self.app(scope, receive, _send)
+
+
 class EnTeteNoIndex:
     """`X-Robots-Tag: noindex, nofollow` sur toutes les réponses de l'API —
     toujours actif, quel que soit le mode : un lien public ou un flux .ics

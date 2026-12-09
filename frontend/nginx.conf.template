@@ -52,6 +52,10 @@ server {
     # de l'API le portent déjà (api/anti_aspiration.py::EnTeteNoIndex).
     location /assets/ {
         add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
         add_header X-Robots-Tag "noindex, nofollow" always;
         try_files $uri =404;
     }
@@ -67,6 +71,10 @@ server {
     # liste blanche de préfixes, plus fragile).
     location / {
         add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
         add_header X-Robots-Tag "noindex, nofollow" always;
         try_files $uri $uri/ @backend;
     }
