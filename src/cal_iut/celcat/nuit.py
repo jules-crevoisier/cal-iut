@@ -38,7 +38,7 @@ from cal_iut.celcat.lecture import (
     indice_depuis_lundi,
 )
 from cal_iut.celcat.logs import append as journaliser
-from cal_iut.celcat.mapping import entrees_pour_state
+from cal_iut.celcat.mapping import SEPARATEUR_GROUPE, entrees_pour_state
 from cal_iut.celcat.modification import ElementModification, modifier_manquants
 from cal_iut.celcat.navigateur import BASE_ENTRAINEMENT
 from cal_iut.celcat.ops import correspond_live
@@ -321,7 +321,8 @@ def _purger_si_session_disparue(
     """
     if not state.sessions_by_id:
         return False
-    if session_id in state.sessions_by_id:
+    # Une séance multi-groupes porte son groupe en suffixe (`<id>@TP A`).
+    if session_id.split(SEPARATEUR_GROUPE, 1)[0] in state.sessions_by_id:
         return False
     semestre = _semestre_depuis_session_id(session_id)
     if semestre is None:

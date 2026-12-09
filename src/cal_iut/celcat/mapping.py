@@ -737,6 +737,30 @@ def entree_pour_placement(
     )
 
 
+SEPARATEUR_GROUPE = "@"
+
+
+def eclater_par_groupe(entree: EntreeCelcat) -> list[EntreeCelcat]:
+    """Une séance commune à plusieurs groupes (PTUT « TP A, TP B, TP C »)
+    devient UNE entrée par groupe Celcat.
+
+    Le nom « BUT MMI S3 TP A, TP B, TP C » n'est pas un groupe : il ne se
+    résout pas (« groupe Celcat introuvable », 09/12/2026). Décision de Jules
+    (09/12/2026) : un évènement par groupe. L'identifiant de séance reçoit le
+    groupe en suffixe (`<id>@TP A`), pour que le journal, le diff et la file
+    gardent un évènement Celcat par entrée. Une entrée à groupe unique est
+    rendue telle quelle (même objet, même identifiant)."""
+    from dataclasses import replace
+
+    groupes = [g.strip() for g in entree.groupe.split(",") if g.strip()]
+    if len(groupes) <= 1:
+        return [entree]
+    return [
+        replace(entree, session_id=f"{entree.session_id}{SEPARATEUR_GROUPE}{g}", groupe=g)
+        for g in groupes
+    ]
+
+
 def _lundi_iso(state: object, semestre: str, week: int) -> str:
     """Le LUNDI civil d'une semaine solveur, pour un semestre donné.
 
@@ -774,7 +798,7 @@ def entrees_pour_state(state: object) -> dict[str, EntreeCelcat]:
         if (getattr(session, "metadata", None) or {}).get("pause_midi"):
             continue
         semestre = getattr(session, "semestre", "") or ""
-        entrees[p.session_id] = entree_pour_placement(
+        brute = entree_pour_placement(
             cfg,
             session_id=p.session_id,
             course_code=p.course_code,
@@ -787,4 +811,6 @@ def entrees_pour_state(state: object) -> dict[str, EntreeCelcat]:
             semestre=semestre,
             lundi=_lundi_iso(state, semestre, p.week) if semestre else "",
         )
+        for e in eclater_par_groupe(brute):
+            entrees[e.session_id] = e
     return entrees

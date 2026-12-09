@@ -4656,7 +4656,7 @@ def _entrees_celcat(state) -> list:
     """Traduit TOUT le planning courant en entrées Celcat (cf.
     `celcat/mapping.py`). Pure lecture : ne touche ni à Celcat, ni au
     journal de synchronisation."""
-    from cal_iut.celcat.mapping import entree_pour_placement, load_celcat_config
+    from cal_iut.celcat.mapping import eclater_par_groupe, entree_pour_placement, load_celcat_config
 
     cfg = load_celcat_config(state.config_dir)
     libelle_groupe = {g.id: g.label for g in state.groups}
@@ -4672,7 +4672,7 @@ def _entrees_celcat(state) -> list:
         if (getattr(session, "metadata", None) or {}).get("pause_midi"):
             continue
         semestre = getattr(session, "semestre", "") or ""
-        entrees.append(entree_pour_placement(
+        entrees.extend(eclater_par_groupe(entree_pour_placement(
             cfg,
             session_id=p.session_id,
             course_code=p.course_code,
@@ -4687,7 +4687,7 @@ def _entrees_celcat(state) -> list:
             # Celcat s'identifie par ses dates. `_date_iso` applique déjà le
             # décalage de semestre, que `p.week` seul n'intègre pas.
             lundi=_date_iso(state, semestre, p.week, 0) if semestre else "",
-        ))
+        )))
     return entrees
 
 
