@@ -1,0 +1,157 @@
+"""Outils MCP d'administration : générations et brouillons.
+
+Réservés au rôle `admin` (le jeton machine, rôle `edit`, n'y a pas accès).
+Ils appellent les MÊMES fonctions que l'interface, donc les mêmes contrôles.
+
+Garde-fous propres au MCP :
+- aucun outil ne renvoie de nom ni d'e-mail d'enseignant en clair ;
+- une action qui change quelque chose (annuler, publier) demande
+  `confirm=true`, et la publication exige en plus la phrase exacte
+  `PUBLIER <id>` : l'assistant doit la demander à la personne ;
+- rien ici n'écrit dans Celcat.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException
+
+from cal_iut.mcp import journal as mcp_journal
+from cal_iut.mcp.auth import get_mcp_principal
+
+_REFUS_ADMIN = "Permissions insuffisantes : ces outils demandent un compte administrateur."
+# Champs de l'état d'une génération qui peuvent contenir des noms d'enseignants.
+_CHAMPS_NOMINATIFS = ("non_placees", "constats")
+
+
+def _refus_si_pas_admin() -> dict[str, Any] | None:
+    """Hors HTTP (tests) il n'y a pas de principal : ne pas refuser."""
+    principal = get_mcp_principal()
+    if principal is None:
+        return None
+    from cal_iut.api.accounts import ROLE_ORDER
+
+    if ROLE_ORDER.get(principal.role, -1) < ROLE_ORDER["admin"]:
+        return {"ok": False, "error": _REFUS_ADMIN}
+    return None
+
+
+def _erreur(exc: HTTPException) -> dict[str, Any]:
+    return {"ok": False, "error": str(exc.detail)}
+
+
+def _journaliser(action: str, detail: dict[str, Any]) -> None:
+    from datetime import UTC, datetime
+
+    entree: dict[str, Any] = {"ts": datetime.now(UTC).isoformat(), "admin": action, **detail}
+    principal = get_mcp_principal()
+    if principal is not None and principal.via == "user_key" and principal.email:
+        entree["email"] = principal.email
+    mcp_journal.append(entree)
+
+
+def _sans_nominatif(etat: dict[str, Any]) -> dict[str, Any]:
+    """Résumé d'une génération : les comptes, pas les listes qui citent des
+    enseignants ou des matières précises."""
+    resume = {cle: valeur for cle, valeur in etat.items() if cle not in _CHAMPS_NOMINATIFS}
+    resultat = etat.get("resultat")
+    if isinstance(resultat, dict):
+        resume["resultat"] = {
+            cle: (len(valeur) if isinstance(valeur, list) else valeur)
+            for cle, valeur in resultat.items()
+            if cle not in ("seances",)
+        }
+    return resume
+
+
+def generation_etat(generation_id: str | None = None) -> dict[str, Any]:
+    """Sans id : la liste des générations et celle en cours. Avec id : son état."""
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    from cal_iut.api import generations_routes as g
+
+    try:
+        if generation_id:
+            return {"ok": True, "generation": _sans_nominatif(g.lire_generation(generation_id))}
+        liste = g.lister_generations()
+    except HTTPException as exc:
+        return _erreur(exc)
+    return {
+        "ok": True,
+        "coeurs_serveur": liste["coeurs"],
+        "active": _sans_nominatif(liste["active"]) if liste["active"] else None,
+        "generations": liste["generations"],
+    }
+
+
+def generation_verifier(groupe: str) -> dict[str, Any]:
+    """Ce qu'il reste à régler avant de générer (« odd » ou « even »)."""
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    from cal_iut.api import generations_routes as g
+
+    try:
+        verif = g.a_regler_avant_de_generer(groupe)
+    except HTTPException as exc:
+        return _erreur(exc)
+    return {"ok": True, "verification": verif}
+
+
+def generation_annuler(generation_id: str, confirm: bool = False) -> dict[str, Any]:
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    if not confirm:
+        return {"ok": False, "error": "Annulation non confirmée : demander l'accord de la personne, puis confirm=true."}
+    from cal_iut.api import generations_routes as g
+
+    try:
+        etat = g.annuler_generation(generation_id)
+    except HTTPException as exc:
+        return _erreur(exc)
+    _journaliser("generation_annuler", {"generation_id": generation_id})
+    return {"ok": True, "generation": _sans_nominatif(etat)}
+
+
+def brouillons_lister() -> dict[str, Any]:
+    """Brouillons à relire et semestres en service (sans jeton de partage)."""
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    from cal_iut.api.brouillons import lister
+
+    donnees = lister()
+    brouillons = [
+        {cle: valeur for cle, valeur in b.items() if cle != "partage"} | {"partage": bool(b.get("partage"))}
+        for b in donnees["brouillons"]
+    ]
+    return {"ok": True, "brouillons": brouillons, "en_service": donnees["en_service"]}
+
+
+def brouillon_publier(run_id: int, confirm: bool = False, phrase: str | None = None) -> dict[str, Any]:
+    """Met un brouillon en service. Deux temps : sans confirmation, explique ce
+    qu'il faut demander à la personne ; avec confirm=true ET la phrase exacte
+    `PUBLIER <run_id>`, publie. Ne touche pas à Celcat."""
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    attendue = f"PUBLIER {int(run_id)}"
+    if not confirm or (phrase or "").strip() != attendue:
+        return {
+            "ok": False,
+            "error": (
+                "Publication non confirmée. Montrer le brouillon à la personne, puis lui demander de "
+                f"répondre exactement « {attendue} ». Rappel : la publication ne part pas vers Celcat."
+            ),
+        }
+    from cal_iut.api.brouillons import publier_brouillon
+
+    try:
+        resultat = publier_brouillon(int(run_id))
+    except HTTPException as exc:
+        return _erreur(exc)
+    _journaliser("brouillon_publier", {"run_id": int(run_id)})
+    return {"ok": True, "resultat": resultat}

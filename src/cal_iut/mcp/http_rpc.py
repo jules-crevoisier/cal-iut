@@ -13,6 +13,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from cal_iut.mcp import tools_admin
 from cal_iut.mcp.tools import apply, inspect, plan
 
 _PROTOCOL = "2024-11-05"
@@ -52,6 +53,42 @@ _TOOLS = [
                 "slot": {"type": "integer"},
                 "ops": {"type": "array", "items": {"type": "object"}},
             },
+        },
+    },
+    {
+        "name": "generation_etat",
+        "description": "Admin. Sans id : générations en cours et passées. Avec id : son état (comptes, pas de noms).",
+        "inputSchema": {"type": "object", "properties": {"generation_id": {"type": "string"}}},
+    },
+    {
+        "name": "generation_verifier",
+        "description": "Admin. Ce qu'il reste à régler avant de générer le groupe « odd » ou « even ».",
+        "inputSchema": {"type": "object", "properties": {"groupe": {"type": "string"}}, "required": ["groupe"]},
+    },
+    {
+        "name": "generation_annuler",
+        "description": "Admin. Annule une génération en cours (confirm=true après accord de la personne).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"generation_id": {"type": "string"}, "confirm": {"type": "boolean"}},
+            "required": ["generation_id", "confirm"],
+        },
+    },
+    {
+        "name": "brouillons_lister",
+        "description": "Admin. Brouillons à relire et semestres en service.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "brouillon_publier",
+        "description": (
+            "Admin. Met un brouillon en service. Exige confirm=true ET phrase='PUBLIER <run_id>' "
+            "dite par la personne. N'envoie rien à Celcat."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"run_id": {"type": "integer"}, "confirm": {"type": "boolean"}, "phrase": {"type": "string"}},
+            "required": ["run_id"],
         },
     },
     {
@@ -105,6 +142,20 @@ def _appeler(nom: str, arguments: dict[str, Any]) -> object:
             confirm=bool(arguments.get("confirm", False)),
             ops=arguments.get("ops"),
             plan_id=arguments.get("plan_id"),
+        )
+    if nom == "generation_etat":
+        return tools_admin.generation_etat(arguments.get("generation_id"))
+    if nom == "generation_verifier":
+        return tools_admin.generation_verifier(str(arguments.get("groupe") or ""))
+    if nom == "generation_annuler":
+        return tools_admin.generation_annuler(
+            str(arguments.get("generation_id") or ""), bool(arguments.get("confirm", False)),
+        )
+    if nom == "brouillons_lister":
+        return tools_admin.brouillons_lister()
+    if nom == "brouillon_publier":
+        return tools_admin.brouillon_publier(
+            int(arguments.get("run_id") or 0), bool(arguments.get("confirm", False)), arguments.get("phrase"),
         )
     raise KeyError(nom)
 
