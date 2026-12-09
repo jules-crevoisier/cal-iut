@@ -1,0 +1,51 @@
+# Ouvrier de calcul sur GitHub Actions : prend UNE demande de génération en
+# attente, la calcule sur la machine du runner (4 cœurs, gratuite pour un
+# dépôt public) et dépose un BROUILLON. Rien n'entre en service, rien ne part
+# vers Celcat.
+#
+# Désactivé tant que la variable de dépôt CAL_IUT_OUVRIER_ACTIF n'est pas
+# « true ». À poser avant : secrets CAL_IUT_URL et CAL_IUT_WORKER_TOKEN (jeton
+# `calw_…` d'un ouvrier créé dans l'appli, nommé par exemple « GitHub Actions »).
+#
+# ATTENTION, dépôt public : les journaux de ce job sont publics. Les données
+# des enseignants arrivent sur le runner pendant le calcul : AUCUNE sortie du
+# calcul n'est affichée (tout est redirigé), et rien n'est envoyé en artefact.
+name: Calcul (ouvrier)
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: calcul-ouvrier
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  calcul:
+    if: vars.CAL_IUT_OUVRIER_ACTIF == 'true' && github.repository == 'jules-crevoisier/cal-iut'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Installer
+        run: pip install -e .
+      - name: Prendre et calculer une demande
+        env:
+          CAL_IUT_URL: ${{ secrets.CAL_IUT_URL }}
+          CAL_IUT_WORKER_TOKEN: ${{ secrets.CAL_IUT_WORKER_TOKEN }}
+        run: |
+          # Sortie volontairement muette : le dépôt est public.
+          if python -m cal_iut.worker --une-fois >/dev/null 2>&1; then
+            echo "Passage terminé."
+          else
+            echo "Passage en erreur (détail dans le serveur : appel travaux_etat)."
+            exit 1
+          fi

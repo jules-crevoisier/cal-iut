@@ -21,6 +21,7 @@ from cal_iut.generation import poste, taches
 journal = logging.getLogger("cal_iut.worker")
 INTERVALLE_S = 30
 BATTEMENT_S = 60
+# `--une-fois` : prendre au plus une demande puis s'arrêter (GitHub Actions).
 
 
 class Serveur:
@@ -102,6 +103,7 @@ def traiter(serveur: Serveur, demande: dict) -> None:
 
 
 def main() -> int:
+    une_fois = "--une-fois" in sys.argv[1:]
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     url = os.environ.get("CAL_IUT_URL", "").strip()
     jeton = os.environ.get("CAL_IUT_WORKER_TOKEN", "").strip()
@@ -124,7 +126,11 @@ def main() -> int:
             demande = None
         if demande:
             traiter(serveur, demande)
+            if une_fois:
+                return 0
             continue
+        if une_fois:
+            return 0
         time.sleep(INTERVALLE_S)
 
 
