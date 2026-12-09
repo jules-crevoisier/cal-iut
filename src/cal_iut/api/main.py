@@ -1139,6 +1139,37 @@ def startup() -> None:
     from cal_iut.generation import taches as _generations
 
     _generations.surveiller_reprises()
+    # Salles prises par un autre département dans Celcat : signalées (et, si
+    # Jules l'a autorisé, remplacées) sans qu'on ait à y penser.
+    from cal_iut.celcat import salles_prises
+
+    salles_prises.surveiller(_passe_salles_prises)
+
+
+@ecriture_planning
+def _passe_salles_prises() -> list[dict[str, str]]:
+    from cal_iut.celcat import salles_prises
+
+    state = get_state()
+    if not state.timetable:
+        return []
+
+    def _enregistrer(placement: object, room_id: str | None, room_label: str | None) -> None:
+        placement.room_id, placement.room_label = room_id, room_label
+        if state.current_run_id:
+            session = state.sessions_by_id.get(placement.session_id)
+            get_repo().update_current_placement(
+                placement.session_id, placement.week, placement.day, placement.slot,
+                room_id, room_label, session.locked if session else False,
+                run_id=state.current_run_id, course_code=placement.course_code,
+            )
+
+    return salles_prises.traiter(
+        state,
+        chercher_salle=lambda st, sess, w, d, sl: _resolve_room(st, sess, w, d, sl, None, capacite_stricte=True),
+        enregistrer=_enregistrer,
+        apres_ecriture=_apres_ecriture_planning,
+    )
 
 
 def _dedoublonner_salles() -> None:

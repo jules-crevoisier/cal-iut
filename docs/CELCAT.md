@@ -544,3 +544,27 @@ Pas d'écran à part (une vue « Occupé ailleurs » a existé quelques heures l
 Code : `src/cal_iut/celcat/occupations.py` (lecture, sidecar), `src/cal_iut/celcat/session_lecture.py` (session lecture seule),
 `src/cal_iut/api/occupations_externes.py` (conversion et application), `src/cal_iut/api/occupations_externes_routes.py` (écran),
 `GET /api/v1/occupations-externes` (cf. [API.md](API.md)). Tests : `tests/test_occupations_externes_2026_10_01.py`.
+
+
+## Saisie automatique à 100 % (09/12/2026)
+
+Deux interrupteurs, FERMÉS par défaut (à poser sur backend ET celcat-nuit
+pour le premier ; backend seul pour le second) :
+
+- `CAL_IUT_CELCAT_AUTO_SEMAINES=on` : plus de pastilles à cocher. Chaque nuit,
+  toutes les semaines du planning non passées sont comparées à Celcat (ce qui
+  manque est créé, les écarts corrigés), et les créations ne sont plus
+  différées pour « semaine non posée ». Les modifications faites au fil de
+  l'eau partent déjà seules (`ops.apres_ecriture_planning`).
+- `CAL_IUT_CELCAT_REATTRIBUTION_SALLE=on` : toutes les 10 min le backend
+  cherche les séances à venir dont la salle est prise par un autre
+  département (relevé des occupations externes). Fermé : une ligne « blocked »
+  du journal propose une salle libre. Ouvert : la salle est remplacée et la
+  séance renvoyée dans la file. Séances verrouillées : jamais touchées.
+
+Les échecs du journal portent `[transitoire, nouvel essai automatique]` ou
+`[à traiter par un humain]`. Le robot réessaie à chaque tour (recul doublé
+jusqu'à 30 min) ; le job de nuit n'est marqué fait qu'en cas de succès.
+
+À vérifier sur le vrai Celcat : ce que renvoie Celcat à l'écriture sur une
+salle déjà prise (le code ne le détecte pas, d'où la prévention en amont).

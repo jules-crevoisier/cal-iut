@@ -95,7 +95,9 @@ while true; do
   # enseignants (autre département, administration — 01/10/2026,
   # `celcat/occupations.py`), à la même cadence et sur « Relire maintenant ».
   # ---------------------------------------------------------------------------
-  if ! python3 scripts/celcat_instantane.py --vpn; then
+  if python3 scripts/celcat_instantane.py --vpn; then
+    :
+  else
     code=$?
     echo "[$(date -Is)] instantané Celcat — ÉCHEC (code ${code})"
   fi

@@ -584,6 +584,12 @@ def _ecarter_semaines_non_posees(
     ayant l'air de tourner, c'est-à-dire la panne du 07/09/2026 reproduite
     par le remède.
     """
+    from cal_iut.celcat import automatisation
+
+    if automatisation.auto_semaines_actif():
+        # Aucune semaine n'est « en attente » : la saisie couvre tout.
+        return list(jobs)
+
     from cal_iut.celcat.instantane import lire
     from cal_iut.celcat.semaines_posees import cours_par_semaine, motif_attente, semaines_posees
 
@@ -905,6 +911,12 @@ class BilanDrainage:
         return " — ".join(parts)
 
 
+def _qualifier_echec(motif: str) -> str:
+    from cal_iut.celcat.automatisation import qualifier_echec
+
+    return qualifier_echec(motif)
+
+
 def _avec_cause(
     echecs: list[tuple[str, str]], cause: str | None
 ) -> list[tuple[str, str]]:
@@ -1173,7 +1185,8 @@ def _consommer_file(
         for sid_e, motif_e in _avec_cause(resultat.echecs, cause_ids):
             bilan.echecs.append((sid_e, motif_e))
             journaliser(
-                kind="echec", session_id=sid_e, motif=motif_e,
+                kind="echec", session_id=sid_e,
+                motif=_qualifier_echec(motif_e),
                 course_code=getattr(entree, "course_code", None), regrouper=True,
             )
             _verifier_refus_droits(job, sid_e, motif_e)
@@ -1264,7 +1277,8 @@ def _consommer_file(
             motif_complet = f"{motif_e} [ids irrésolus : {cause}]" if cause else motif_e
             bilan.echecs.append((sid_e, motif_complet))
             journaliser(
-                kind="echec", session_id=sid_e, motif=motif_complet,
+                kind="echec", session_id=sid_e,
+                motif=_qualifier_echec(motif_complet),
                 course_code=getattr(entrees.get(sid_e), "course_code", None), regrouper=True,
             )
             job_e = jobs_m.get(sid_e)
@@ -1465,6 +1479,12 @@ def executer_job_nuit(
     passees = {int(n) - 1 for n in semaines_celcat_passees()}
     semaines = validees - deja_lancees - passees
     state = get_state()
+    from cal_iut.celcat import automatisation
+
+    if automatisation.auto_semaines_actif():
+        # Saisie automatique (09/12/2026) : toutes les semaines du planning
+        # non passées, chaque nuit, sans pastille ni verrou « lancée ».
+        semaines = automatisation.semaines_a_balayer(state, passees)
     from cal_iut.celcat.planification import comparaison_prise_en_charge
 
     if not comparaison_prise_en_charge(state):
