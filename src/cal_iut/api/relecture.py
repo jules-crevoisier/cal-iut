@@ -22,9 +22,10 @@ enseignant).
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Response
@@ -94,9 +95,32 @@ def arreter(run_id: int) -> bool:
     return True
 
 
+def duree_de_vie() -> timedelta:
+    """Un lien de relecture expire (30 jours par défaut, `CAL_IUT_RELECTURE_JOURS`)
+    à compter de son dernier partage : le jeton est dans l'URL, donc dans des
+    historiques et des journaux. Re-partager le brouillon prolonge le lien."""
+    try:
+        jours = int(os.environ.get("CAL_IUT_RELECTURE_JOURS", "30"))
+    except ValueError:
+        jours = 30
+    return timedelta(days=max(1, jours))
+
+
+def _expire(entree: dict[str, object]) -> bool:
+    try:
+        cree = datetime.fromisoformat(str(entree["cree_le"]))
+    except (KeyError, ValueError):
+        return False
+    if cree.tzinfo is None:
+        cree = cree.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - cree > duree_de_vie()
+
+
 def run_du_jeton(jeton: str) -> int | None:
     for entree in _lire().values():
         if secrets.compare_digest(str(entree["jeton"]).encode(), jeton.encode()):
+            if _expire(entree):
+                return None
             return int(entree["run_id"])  # type: ignore[call-overload]
     return None
 

@@ -270,11 +270,15 @@ def test_signup_avec_un_email_mal_forme_renvoie_422_propre() -> None:
 
 
 @pytest.mark.parametrize("statut_existant", ["active", "pending_admin_activation", "disabled"])
-def test_signup_avec_email_deja_confirme_renvoie_409(monkeypatch, statut_existant) -> None:
+def test_signup_avec_email_deja_confirme_ne_revele_pas_le_compte(monkeypatch, statut_existant) -> None:
+    """Passe de sécurité du 09/12/2026 : plus de 409, même réponse qu'une
+    inscription réussie, et aucun mail envoyé."""
     _inserer_utilisateur("deja@example.test", status=statut_existant)
-    _capturer_mail(monkeypatch)
+    envoyes = _capturer_mail(monkeypatch)
     reponse = client.post("/auth/signup", json={"email": "deja@example.test", "password": MOT_DE_PASSE})
-    assert reponse.status_code == 409
+    assert reponse.status_code == 201
+    assert reponse.json() == {"status": "pending_email"}
+    assert not envoyes
 
 
 def test_signup_sur_un_pending_email_existant_renvoie_un_nouveau_token_au_lieu_de_409(monkeypatch) -> None:

@@ -30,3 +30,33 @@ def test_avertissement_legal_dans_les_reponses(db_isole) -> None:
     r = TestClient(main.app).get("/health")
     assert "323-1" in r.headers["x-notice-legale"]
     assert "mentions-legales" in r.headers["link"]
+
+
+def test_lien_de_relecture_expire(db_isole, monkeypatch) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from cal_iut.api import relecture
+
+    monkeypatch.setenv("CAL_IUT_RELECTURE_JOURS", "30")
+    frais = {"jeton": "a", "cree_le": datetime.now(timezone.utc).isoformat()}
+    vieux = {"jeton": "b", "cree_le": (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()}
+    assert not relecture._expire(frais)
+    assert relecture._expire(vieux)
+
+
+def test_noms_publics_masques_seulement_si_l_interrupteur_est_allume(monkeypatch) -> None:
+    payload = {"teacherLabels": {"ABC": "Alice Martin"}, "teacherEmails": {"ABC": "a@x.fr"}}
+    monkeypatch.delenv("CAL_IUT_MASQUER_NOMS_PUBLICS", raising=False)
+    assert main.expurger_payload(payload)["teacherLabels"] == {"ABC": "Alice Martin"}
+    monkeypatch.setenv("CAL_IUT_MASQUER_NOMS_PUBLICS", "on")
+    public = main.expurger_payload(payload)
+    assert public["teacherLabels"] == {"ABC": "ABC"}
+    assert public["teacherEmails"] == {}
+
+
+def test_cors_restreint_a_l_adresse_publique(monkeypatch) -> None:
+    monkeypatch.delenv("CAL_IUT_CORS_ORIGINS", raising=False)
+    monkeypatch.setenv("CAL_IUT_PUBLIC_URL", "https://exemple.test/")
+    assert main._origines_cors() == ["https://exemple.test"]
+    monkeypatch.delenv("CAL_IUT_PUBLIC_URL")
+    assert main._origines_cors() == ["*"]
