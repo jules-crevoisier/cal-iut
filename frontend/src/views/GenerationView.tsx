@@ -13,6 +13,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+
+import { OuvriersCalcul } from "./OuvriersCalcul";
 import { Check, CircleDashed, CloudDownload, LoaderCircle, Sparkles, TriangleAlert, X } from "lucide-react";
 
 import {
@@ -843,6 +845,7 @@ export function GenerationView({
               <JourneeEtudiants groupe={groupeChoisi.cle} onModifie={() => setVersionSae((v) => v + 1)} />
               <CoursHorsMaquette groupe={groupeChoisi.cle} onModifie={() => setVersionSae((v) => v + 1)} />
               {verification && <ARegler verification={verification} />}
+              <OuvriersCalcul />
               <p className="generation-duree">
                 Durée : jusqu’à{" "}
                 <strong>{formatDuree((heures.trim() ? Number(heures.replace(",", ".")) : groupeChoisi.parametres.heures) * 3600)}</strong>
