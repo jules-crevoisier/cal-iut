@@ -123,6 +123,11 @@ Puis ouvrir le fichier et remplacer `COLLER_LA_CLE_ICI` par la clé.
 `.claude/skills/cal-iut-edt/` pour Claude Code, `.cursor/skills/cal-iut-edt/` pour Cursor.
 Elle se charge toute seule quand on parle d'emploi du temps.
 
+**Lien d'installation.** `/installer-mcp` (public, sans secret) est une page écrite pour un assistant : coller
+« Installe le MCP cal-iut : https://cal-iut-mmi.srko.fr/installer-mcp » dans une conversation Claude, qui lit la page,
+configure l'outil utilisé (Claude Code, Desktop, Cursor, ou explique les gestes pour Claude.ai) et ne demande que la clé.
+Le bouton **Copier le message** de l'écran Clé API prépare ce message, clé comprise.
+
 **Faire écrire la configuration par l'assistant.** Coller ce message dans Claude Code ou Cursor :
 
 ```

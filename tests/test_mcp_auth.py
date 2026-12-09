@@ -114,3 +114,13 @@ def test_should_accept_mcp_when_bearer_matches_configured_token(monkeypatch):
     client = TestClient(app)
     reponse = _post_mcp(client, {"Authorization": f"Bearer {_TOKEN}"})
     assert reponse.status_code == 200
+
+
+def test_should_serve_public_install_page_without_secret():
+    client = TestClient(app)
+    reponse = client.get("/installer-mcp", headers={"x-forwarded-proto": "https", "x-forwarded-host": "exemple.test"})
+    assert reponse.status_code == 200
+    assert "https://exemple.test/mcp" in reponse.text
+    assert "claude mcp add --transport http" in reponse.text
+    assert "caliut_" in reponse.text  # seulement le préfixe expliqué, jamais une clé
+    assert "Bearer <CLÉ>" in reponse.text

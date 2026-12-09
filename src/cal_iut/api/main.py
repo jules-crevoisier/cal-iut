@@ -376,6 +376,8 @@ _PUBLIC_PATHS = frozenset({
     "/auth/login", "/auth/logout", "/auth/status", "/health",
     "/auth/signup", "/auth/confirm-email", "/auth/forgot-password",
     "/auth/reset-password", "/auth/me",
+    # Page d'installation du MCP, lue par un assistant : aucun secret.
+    "/installer-mcp",
 })
 
 # Préfixes publics qui tombent DANS un préfixe protégé — l'exception doit
@@ -7849,6 +7851,22 @@ from cal_iut.mcp.server import MCP_ASGI
 async def mcp_jsonrpc(request: Request):
     """JSON-RPC MCP (initialize / tools) — Bearer via middleware, pas le cookie."""
     return await handle_mcp_post(request)
+
+
+@app.get("/installer-mcp", include_in_schema=False)
+def installer_mcp(request: Request):
+    """Mode d'emploi du MCP à coller dans une conversation Claude (public)."""
+    from fastapi.responses import PlainTextResponse
+
+    from cal_iut.mcp.installation import page_installation
+
+    # Derrière le proxy, l'adresse publique vient des en-têtes transmis.
+    schema = request.headers.get("x-forwarded-proto") or request.url.scheme
+    hote = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return PlainTextResponse(
+        page_installation(f"{schema}://{hote}"),
+        media_type="text/markdown; charset=utf-8",
+    )
 
 
 class _McpSlashFix:
