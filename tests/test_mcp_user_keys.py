@@ -174,6 +174,7 @@ def test_should_include_email_in_apply_journal_when_using_user_key(monkeypatch):
 
     captured: list[dict] = []
     monkeypatch.setattr(tools, "_executer_item", lambda _item: None)
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "ok"})
     monkeypatch.setattr(mcp_journal, "append", captured.append)
     jeton = set_mcp_principal(McpPrincipal(role="edit", via="user_key", email="prof@example.test", user_id=1))
     try:
@@ -194,6 +195,7 @@ def test_should_omit_email_in_apply_journal_when_using_env_token(monkeypatch):
 
     captured: list[dict] = []
     monkeypatch.setattr(tools, "_executer_item", lambda _item: None)
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "ok"})
     monkeypatch.setattr(mcp_journal, "append", captured.append)
     jeton = set_mcp_principal(McpPrincipal(role="edit", via="env"))
     try:
@@ -214,6 +216,7 @@ def test_should_allow_direct_apply_when_no_mcp_principal(monkeypatch):
 
     captured: list[dict] = []
     monkeypatch.setattr(tools, "_executer_item", lambda _item: None)
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "ok"})
     monkeypatch.setattr(mcp_journal, "append", captured.append)
     resultat = tools.apply(
         confirm=True,
