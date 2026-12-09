@@ -1129,6 +1129,12 @@ _EN_TETES_SECURITE: tuple[tuple[bytes, bytes], ...] = (
     # `/ics/...?t=`) : ne jamais le laisser partir dans un en-tête Referer.
     (b"referrer-policy", b"no-referrer"),
     (b"x-frame-options", b"SAMEORIGIN"),
+    (b"link", b'</mentions-legales.html>; rel="terms-of-service"'),
+    (
+        b"x-notice-legale",
+        b"Acces reserve. Acces non autorise et extraction automatisee interdits "
+        b"(art. 323-1 et s. du Code penal). Voir /mentions-legales.html",
+    ),
     (b"strict-transport-security", b"max-age=31536000"),
 )
 

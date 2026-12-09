@@ -1,3 +1,6 @@
+# AVERTISSEMENT : accès réservé. L'accès non autorisé à un système de traitement
+# automatisé de données (art. 323-1 et suivants du Code pénal) et l'extraction
+# automatisée du contenu sont interdits. Voir /mentions-legales.html
 # cal-iut : outil interne (emploi du temps IUT MMI Troyes). Rien à indexer.
 # Les liens personnels et les flux d'agenda ne sont pas des pages publiques.
 User-agent: *

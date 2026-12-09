@@ -24,3 +24,9 @@ def test_routes_publiques_plafonnees_par_ip(db_isole, monkeypatch) -> None:
     assert codes[:3] == [404, 404, 404]
     assert codes[3:] == [429, 429]
     limiteur.vider()
+
+
+def test_avertissement_legal_dans_les_reponses(db_isole) -> None:
+    r = TestClient(main.app).get("/health")
+    assert "323-1" in r.headers["x-notice-legale"]
+    assert "mentions-legales" in r.headers["link"]
