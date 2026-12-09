@@ -1,5 +1,6 @@
 """Chargement des fichiers de configuration YAML."""
 
+import copy
 from pathlib import Path
 
 import yaml
@@ -24,10 +25,26 @@ from cal_iut.models.entities import (
     WeeklyCapException,
 )
 
+_YAML_CACHE: dict[tuple[str, int, int], object] = {}
+
 
 def load_yaml(path: Path) -> dict[str, object]:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
+    """Lit un YAML avec mise en cache indexée par `(chemin, mtime_ns, taille)`."""
+    resolved = path.resolve()
+    try:
+        st = resolved.stat()
+        sig = (str(resolved), st.st_mtime_ns, st.st_size)
+    except OSError:
+        with path.open(encoding="utf-8") as handle:
+            return yaml.safe_load(handle)
+    cached = _YAML_CACHE.get(sig)
+    if cached is None:
+        with resolved.open(encoding="utf-8") as handle:
+            cached = yaml.safe_load(handle)
+        if len(_YAML_CACHE) > 256:
+            _YAML_CACHE.clear()
+        _YAML_CACHE[sig] = cached
+    return copy.deepcopy(cached)
 
 
 def load_rooms(config_dir: Path, *, d_origine: bool = False) -> list[Room]:

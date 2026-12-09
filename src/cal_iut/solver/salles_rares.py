@@ -115,10 +115,14 @@ def add_rare_room_penalties(
     exigences: dict[str, str],
     libres: dict[str, list[int]],
     weight: int = POIDS,
+    *,
+    slot_bools: dict[tuple[str, int], object] | None = None,
 ) -> list:
     """Sur chaque créneau de la semaine, pas plus de séances exigeant un
     ensemble de salles qu'il n'y reste de salles libres ; chaque séance en
     trop coûte `weight`. Horizon d'une seule semaine (étape 3 du calcul)."""
+    from ortools.sat.python import cp_model
+
     if weight <= 0 or not exigences:
         return []
     par_cle: dict[str, list] = {}
@@ -134,13 +138,20 @@ def add_rare_room_penalties(
     def _ici(seance) -> dict[int, object]:
         connus = ici_de.get(seance.id)
         if connus is None:
-            debut = session_starts[seance.id]
-            connus = {}
-            for t0 in range(SLOTS_PER_WEEK):
-                ici = model.new_bool_var(f"rare_{seance.id}_{t0}")
-                model.add(debut == t0).only_enforce_if(ici)
-                model.add(debut != t0).only_enforce_if(ici.Not())
-                connus[t0] = ici
+            if slot_bools is not None:
+                connus = {
+                    t0: slot_bools[(seance.id, t0)]
+                    for t0 in range(SLOTS_PER_WEEK)
+                    if (seance.id, t0) in slot_bools
+                }
+            else:
+                debut = session_starts[seance.id]
+                connus = {}
+                for t0 in range(SLOTS_PER_WEEK):
+                    ici = model.new_bool_var(f"rare_{seance.id}_{t0}")
+                    model.add(debut == t0).only_enforce_if(ici)
+                    model.add(debut != t0).only_enforce_if(ici.Not())
+                    connus[t0] = ici
             ici_de[seance.id] = connus
         return connus
 
@@ -166,10 +177,19 @@ def add_rare_room_penalties(
                 for t in range(t0, min(SLOTS_PER_WEEK, t0 + duree)):
                     occupation.setdefault(t, []).append(ici)
         for t, presentes in sorted(occupation.items()):
-            if len(presentes) <= libre[t]:
+            cap_t = libre[t]
+            if len(presentes) <= cap_t:
                 continue
-            en_trop = model.new_int_var(0, len(presentes), f"rare_trop_{cle}_{t}")
-            model.add(sum(presentes) <= libre[t] + en_trop)
+            bvars = [x for x in presentes if not isinstance(x, int)]
+            const_cnt = sum(x for x in presentes if isinstance(x, int))
+            max_cnt = const_cnt + len(bvars)
+            if max_cnt <= cap_t:
+                continue
+            if not bvars:
+                penalites.append(weight * (const_cnt - cap_t))
+                continue
+            en_trop = model.new_int_var(0, max_cnt - cap_t, f"rare_trop_{cle}_{t}")
+            model.add(en_trop >= cp_model.LinearExpr.sum(bvars) + const_cnt - cap_t)
             penalites.append(weight * en_trop)
     return penalites
 
