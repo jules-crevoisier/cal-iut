@@ -7,6 +7,7 @@ prérequis, tout en restant derrière le middleware Bearer.
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any
 
 from fastapi import Request
@@ -92,6 +93,57 @@ _TOOLS = [
         },
     },
     {
+        "name": "generation_lancer",
+        "description": (
+            "Admin. Pose une demande de calcul dans la file (un ouvrier la calcule, le serveur ne calcule rien) ; "
+            "le résultat arrive comme brouillon. Vérifie d'abord « à régler ». confirm=true après accord."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "groupe": {"type": "string", "description": "odd ou even"},
+                "parametres": {"type": "object", "description": "tentatives, heures, weeks, fi_max_week, spread_weight, arret_si_complet, referent_sae_strict"},
+                "confirm": {"type": "boolean"},
+            },
+            "required": ["groupe"],
+        },
+    },
+    {
+        "name": "travaux_etat",
+        "description": "Admin. Demandes de calcul récentes et ouvriers actifs.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "travaux_annuler",
+        "description": "Admin. Annule une demande de calcul en attente ou en cours (confirm=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"demande_id": {"type": "string"}, "confirm": {"type": "boolean"}},
+            "required": ["demande_id", "confirm"],
+        },
+    },
+    {
+        "name": "worker_creer",
+        "description": (
+            "Admin. Crée un ouvrier de calcul et rend la commande Docker à lancer sur un poste "
+            "(le jeton n'est montré qu'une fois : le donner à la personne). confirm=true."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"nom": {"type": "string"}, "confirm": {"type": "boolean"}},
+            "required": ["nom", "confirm"],
+        },
+    },
+    {
+        "name": "worker_revoquer",
+        "description": "Admin. Révoque un ouvrier de calcul (confirm=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"worker_id": {"type": "string"}, "confirm": {"type": "boolean"}},
+            "required": ["worker_id", "confirm"],
+        },
+    },
+    {
         "name": "apply",
         "description": (
             "Appliquer un plan déjà montré (confirm=true). "
@@ -116,6 +168,13 @@ def _rpc_ok(req_id: object, result: object) -> JSONResponse:
 
 def _rpc_err(req_id: object, code: int, message: str) -> JSONResponse:
     return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}})
+
+
+_URL_SITE: ContextVar[str] = ContextVar("url_site", default="https://cal-iut-mmi.srko.fr")
+
+
+def _url_du_site() -> str:
+    return _URL_SITE.get()
 
 
 def _appeler(nom: str, arguments: dict[str, Any]) -> object:
@@ -157,6 +216,20 @@ def _appeler(nom: str, arguments: dict[str, Any]) -> object:
         return tools_admin.brouillon_publier(
             int(arguments.get("run_id") or 0), bool(arguments.get("confirm", False)), arguments.get("phrase"),
         )
+    if nom == "generation_lancer":
+        return tools_admin.generation_lancer(
+            str(arguments.get("groupe") or ""), arguments.get("parametres"), bool(arguments.get("confirm", False)),
+        )
+    if nom == "travaux_etat":
+        return tools_admin.travaux_etat()
+    if nom == "travaux_annuler":
+        return tools_admin.travaux_annuler(str(arguments.get("demande_id") or ""), bool(arguments.get("confirm", False)))
+    if nom == "worker_creer":
+        return tools_admin.worker_creer(
+            str(arguments.get("nom") or ""), _url_du_site(), bool(arguments.get("confirm", False)),
+        )
+    if nom == "worker_revoquer":
+        return tools_admin.worker_revoquer(str(arguments.get("worker_id") or ""), bool(arguments.get("confirm", False)))
     raise KeyError(nom)
 
 
@@ -168,6 +241,9 @@ async def handle_mcp_post(request: Request) -> Response:
     if not isinstance(body, dict):
         return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}, 400)
 
+    schema = request.headers.get("x-forwarded-proto") or request.url.scheme
+    hote = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    _URL_SITE.set(f"{schema}://{hote}")
     method = str(body.get("method") or "")
     req_id = body.get("id")
     params = body.get("params") if isinstance(body.get("params"), dict) else {}

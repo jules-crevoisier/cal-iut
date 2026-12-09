@@ -155,3 +155,111 @@ def brouillon_publier(run_id: int, confirm: bool = False, phrase: str | None = N
         return _erreur(exc)
     _journaliser("brouillon_publier", {"run_id": int(run_id)})
     return {"ok": True, "resultat": resultat}
+
+
+# ── File de calcul et ouvriers ─────────────────────────────────────────
+
+_PARAMETRES_DEMANDE = (
+    "tentatives", "heures", "weeks", "fi_max_week", "spread_weight", "arret_si_complet", "referent_sae_strict",
+)
+
+
+def _qui() -> str:
+    principal = get_mcp_principal()
+    return (principal.email if principal is not None and principal.email else None) or "mcp"
+
+
+def generation_lancer(groupe: str, parametres: dict[str, Any] | None = None, confirm: bool = False) -> dict[str, Any]:
+    """Pose une demande de calcul dans la file : un ouvrier (un poste avec
+    l'image Docker) la prend, calcule, et dépose un BROUILLON. Le serveur ne
+    calcule rien. Vérifie d'abord ce qu'il reste à régler."""
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    from cal_iut.api import generations_routes as g
+    from cal_iut.generation import travaux
+
+    try:
+        verif = g.a_regler_avant_de_generer(groupe)
+    except HTTPException as exc:
+        return _erreur(exc)
+    bloquants = [c["message"] for c in verif.get("constats", []) if c.get("bloquant")]
+    if bloquants:
+        return {"ok": False, "error": f"{len(bloquants)} point(s) à régler avant de générer.", "a_regler": bloquants[:10]}
+    if not any(not w.get("revoque") for w in travaux.lister_workers()):
+        return {"ok": False, "error": "Aucun ouvrier de calcul : en créer un (outil worker_creer) et le lancer d'abord."}
+    brut = {"semestre_group": groupe, **{k: v for k, v in (parametres or {}).items() if k in _PARAMETRES_DEMANDE}}
+    if not confirm:
+        return {"ok": False, "error": "Lancement non confirmé : montrer ces réglages à la personne, puis confirm=true.", "demande": brut}
+    try:
+        demande = travaux.creer_demande(brut, _qui())
+    except travaux.TravauxErreur as exc:
+        return {"ok": False, "error": str(exc)}
+    _journaliser("generation_lancer", {"demande": demande["id"], "parametres": demande["parametres"]})
+    return {"ok": True, "demande": demande}
+
+
+def travaux_etat() -> dict[str, Any]:
+    """Demandes de calcul récentes et ouvriers actifs (sans jeton)."""
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    from cal_iut.generation import travaux
+
+    return {"ok": True, "demandes": travaux.lister_demandes()[:10], "workers": travaux.lister_workers()}
+
+
+def travaux_annuler(demande_id: str, confirm: bool = False) -> dict[str, Any]:
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    if not confirm:
+        return {"ok": False, "error": "Annulation non confirmée : demander l'accord de la personne, puis confirm=true."}
+    from cal_iut.generation import travaux
+
+    try:
+        demande = travaux.annuler_demande(demande_id)
+    except travaux.TravauxErreur as exc:
+        return {"ok": False, "error": str(exc)}
+    _journaliser("travaux_annuler", {"demande": demande_id})
+    return {"ok": True, "demande": demande}
+
+
+def worker_creer(nom: str, url_site: str, confirm: bool = False) -> dict[str, Any]:
+    """Crée un ouvrier de calcul et rend la commande Docker à lancer sur le
+    poste. Le jeton n'est montré qu'ici, une seule fois : le donner à la
+    personne, ne le garder nulle part."""
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    if not confirm:
+        return {"ok": False, "error": "Création non confirmée : demander à la personne, puis confirm=true."}
+    from cal_iut.generation import travaux
+
+    try:
+        worker, jeton = travaux.creer_worker(nom, _qui())
+    except travaux.TravauxErreur as exc:
+        return {"ok": False, "error": str(exc)}
+    _journaliser("worker_creer", {"worker": worker["id"], "nom": worker["nom"]})
+    base = url_site.rstrip("/")
+    commande = (
+        "docker build -t cal-iut-worker -f deploy/worker/Dockerfile "
+        "https://github.com/jules-crevoisier/cal-iut.git#main && "
+        f"docker run -d --name cal-iut-worker --restart unless-stopped -e CAL_IUT_URL={base} "
+        f"-e CAL_IUT_WORKER_TOKEN={jeton} cal-iut-worker"
+    )
+    return {"ok": True, "worker": worker, "jeton": jeton, "commande_docker": commande}
+
+
+def worker_revoquer(worker_id: str, confirm: bool = False) -> dict[str, Any]:
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    if not confirm:
+        return {"ok": False, "error": "Révocation non confirmée : demander l'accord de la personne, puis confirm=true."}
+    from cal_iut.generation import travaux
+
+    if not travaux.revoquer_worker(worker_id):
+        return {"ok": False, "error": "Ouvrier introuvable."}
+    _journaliser("worker_revoquer", {"worker": worker_id})
+    return {"ok": True}

@@ -359,7 +359,7 @@ app.add_middleware(
 _PROTECTED_PREFIXES = (
     "/admin", "/api", "/app-state", "/calendrier", "/celcat", "/controles", "/corrections", "/diff", "/exceptions", "/export",
     "/feedback", "/generations", "/brouillons", "/ics", "/ingest", "/legacy", "/mail", "/meta", "/notifications",
-    "/placements",
+    "/placements", "/travaux",
     "/auth/mcp-keys",
     "/reference", "/regen", "/reglages", "/rooms", "/sauvegardes", "/sessions", "/solve", "/taches", "/timetable", "/weeks", "/weights",
 )
@@ -387,7 +387,9 @@ _PUBLIC_PATHS = frozenset({
 # `/relecture/<jeton>/` (04/12/2026) : le brouillon partagé avec les
 # enseignants. Le jeton tiré au hasard fait l'accès, vérifié par la route
 # (`api/relecture.py`), qui ne sert que la version publique du planning.
-_PUBLIC_PREFIXES = ("/mcp", "/mail/pixel/", "/relecture/")
+# `/travaux/worker/` : routes des ouvriers de calcul, qui présentent leur
+# propre jeton `calw_…` (vérifié par la route, `api/travaux_routes.py`).
+_PUBLIC_PREFIXES = ("/mcp", "/mail/pixel/", "/relecture/", "/travaux/worker/")
 
 # Seules routes qu'un lien personnel public (`?t=`, sans compte) peut lire —
 # exactement ce qu'appellent les vues publiques du frontend (`mode=prof|
@@ -7821,6 +7823,13 @@ app.include_router(_router_occupations_externes)
 from cal_iut.api.generations_routes import router as _router_generations
 
 app.include_router(_router_generations)
+
+# File de demandes de calcul et ouvriers (09/12/2026).
+from cal_iut.api.travaux_routes import router as _router_travaux
+from cal_iut.api.travaux_routes import router_ouvrier as _router_travaux_ouvrier
+
+app.include_router(_router_travaux_ouvrier)
+app.include_router(_router_travaux)
 
 # Relire un brouillon avant de le publier (16/11/2026, cf. `api/brouillons.py`).
 from cal_iut.api.brouillons import router as _router_brouillons
