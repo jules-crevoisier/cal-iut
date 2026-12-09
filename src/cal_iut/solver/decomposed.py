@@ -1359,7 +1359,7 @@ def assign_weeks(
     dom_list_by_rep: dict[str, list[int]] = {}
     lo_rep: dict[str, int] = {}
     hi_rep: dict[str, int] = {}
-    for rep in set(rep_of.values()):
+    for rep in dict.fromkeys(rep_of.values()):
         dl = sorted(dom_weeks[rep])
         if not dl:
             return WeekAssignmentResult(status="INFEASIBLE", debuts_tenus=debuts_tenus, debuts_souples=debuts_souples)
@@ -2948,7 +2948,7 @@ def _solve_week_detail_time_indexed(
     dom_list_by_rep: dict[str, list[int]] = {}
     lo_rep: dict[str, int] = {}
     hi_rep: dict[str, int] = {}
-    for rep in set(rep_of.values()):
+    for rep in dict.fromkeys(rep_of.values()):
         dl = sorted(domains[rep])
         if not dl:
             return "INFEASIBLE", {}
