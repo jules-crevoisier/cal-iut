@@ -1,8 +1,11 @@
 """Affectation des salles post-placement temporel."""
 
 import fnmatch
+import os
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from cal_iut.models.entities import Group, Room, RoomType, TeacherDuo
 from cal_iut.solver.cpsat import PlacedSession
@@ -116,6 +119,15 @@ def _sort_key(placement: PlacedSession) -> tuple[int, str]:
     return (_time_index(placement), placement.session_id)
 
 
+_IS_WINDOWS = os.name == "nt"
+
+
+@lru_cache(maxsize=256)
+def _compile_pattern(pattern: str, ignore_case: bool) -> re.Pattern[str]:
+    norm = pattern.lower() if ignore_case else pattern
+    return re.compile(fnmatch.translate(norm))
+
+
 def _match_rule(
     rule: RoomAssignmentRule,
     course_code: str,
@@ -123,11 +135,17 @@ def _match_rule(
     is_eval: bool,
 ) -> bool:
     type_ok = not rule.session_types or session_type in rule.session_types
-    pattern_ok = not rule.course_code_patterns or any(
-        fnmatch.fnmatch(course_code, pattern) for pattern in rule.course_code_patterns
-    )
+    if not type_ok:
+        return False
     eval_ok = rule.is_eval is None or rule.is_eval == is_eval
-    return type_ok and pattern_ok and eval_ok
+    if not eval_ok:
+        return False
+    if not rule.course_code_patterns:
+        return True
+    if _IS_WINDOWS:
+        code_l = course_code.lower()
+        return any(_compile_pattern(p, True).match(code_l) is not None for p in rule.course_code_patterns)
+    return any(_compile_pattern(p, False).match(course_code) is not None for p in rule.course_code_patterns)
 
 
 def _find_matching_rule(
@@ -204,7 +222,11 @@ def _consecutive_runs(
     return runs
 
 
-def _headcount_for_groups(group_ids: list[str], groups: list[Group]) -> int:
+def _headcount_for_groups(
+    group_ids: list[str],
+    groups: list[Group],
+    group_map: dict[str, Group] | None = None,
+) -> int:
     """
     30 = repli neutre historique (aucun `group_id` fourni). Étendu le
     11/08/2026 : un `group_id` NON reconnu (aucun des `group_ids` fournis
@@ -217,11 +239,15 @@ def _headcount_for_groups(group_ids: list[str], groups: list[Group]) -> int:
     fetch amont différait de celui utilisé pour calculer le planning stocké
     en base — un vrai risque de désync, pas une faute de frappe locale.
     """
-    group_map = {g.id: g for g in groups}
     if not group_ids:
         return 30
-    known = [group_map[gid].headcount for gid in group_ids if gid in group_map]
-    return max(known) if known else 30
+    gmap = group_map if group_map is not None else {g.id: g for g in groups}
+    best = 0
+    for gid in group_ids:
+        g = gmap.get(gid)
+        if g is not None and g.headcount > best:
+            best = g.headcount
+    return best if best > 0 else 30
 
 
 def _duo_room_overrides(
@@ -330,6 +356,24 @@ def build_manual_conflict_map(rooms: list[Room]) -> dict[str, set[str]]:
     return conflicts
 
 
+def _is_free_fast(
+    room_schedule: dict[str, set[int]],
+    active_conflicts: dict[str, tuple[str, ...]],
+    room_id: str,
+    window: list[int] | set[int],
+) -> bool:
+    occ = room_schedule[room_id]
+    for slot_idx in window:
+        if slot_idx in occ:
+            return False
+    for other_id in active_conflicts.get(room_id, ()):
+        other_occ = room_schedule[other_id]
+        for slot_idx in window:
+            if slot_idx in other_occ:
+                return False
+    return True
+
+
 def _is_free(
     room_schedule: dict[str, set[int]],
     conflicts: dict[str, set[str]],
@@ -378,19 +422,15 @@ def assign_rooms(
         r.id: set(reserved.get(r.id, ())) if reserved else set() for r in rooms
     }
     conflicts = _build_conflict_map(rooms)
+    active_conflicts: dict[str, tuple[str, ...]] = {
+        rid: tuple(oid for oid in others if oid in room_schedule)
+        for rid, others in conflicts.items()
+    }
+    room_by_id = {r.id: r for r in rooms}
+    group_map = {g.id: g for g in groups}
     course_cm_room: dict[str, str] = dict(course_cm_room_seed or {})
     results: list[PlacedSessionWithRoom] = []
 
-    # Les deux moitiés d'une salle à cloison (H.007 / H.008, H.201 / H.203)
-    # restent réservables séparément, mais pas pour deux MODULES différents
-    # au même créneau (Kyllian Bresson, 25/09/2026 : « c'est en soi la même
-    # salle, donc il ne faut pas deux modules différents en même temps dans
-    # ces deux salles » ; tâche 29 : le même code y est permis). Les
-    # contrôles manuels le savaient déjà (`build_manual_conflict_map`,
-    # `api/doublons.py`) ; l'affectation automatique l'ignorait, et un
-    # emploi du temps tout juste généré sortait avec des dizaines de
-    # « doublons de salle » entre ces moitiés (65 sur le brouillon du
-    # semestre pair du 16/11/2026).
     autre_moitie: dict[str, set[str]] = {}
     for r in rooms:
         for partie in r.combines:
@@ -403,27 +443,17 @@ def assign_rooms(
             code_en_salle[(room_id, c)] = code
 
     def _libre(room_id: str, creneaux: list[int] | set[int], code: str) -> bool:
-        if not _is_free(room_schedule, conflicts, room_id, creneaux):
+        if not _is_free_fast(room_schedule, active_conflicts, room_id, creneaux):
             return False
+        moities = autre_moitie.get(room_id)
+        if not moities:
+            return True
         return all(
             code_en_salle.get((moitie, c), code) == code
-            for moitie in autre_moitie.get(room_id, ())
+            for moitie in moities
             for c in creneaux
         )
 
-    # Continuité de salle sur des créneaux CONSÉCUTIFS d'un même cours, pour
-    # le même groupe et le même enseignant (retour utilisateur 08/08/2026 :
-    # "c'est la même matière et le même prof à chaque heure consécutive, il
-    # faudrait donc que ce soit dans la même salle et qu'il n'y ait pas de
-    # changement" — constaté sur WRA507D/BTO réparti sur H.007, H.201 puis
-    # H.008 d'affilée). Distinct de `same_room_for_course`, qui fige UNE salle
-    # pour tout le semestre (réservé aux CM) : ici la salle n'est conservée
-    # que tant que les séances s'enchaînent sans interruption dans la journée.
-    #
-    # La salle est RÉSERVÉE d'emblée pour toute la série dès sa 1re séance :
-    # une simple reconduction séance par séance échouait dès qu'une autre
-    # séance, traitée avant au même créneau, raflait la salle entre-temps
-    # (40 ruptures sur 158 séries mesurées avec cette 1re approche).
     runs = _consecutive_runs(sorted_placements, sessions_by_id)
     run_of: dict[str, int] = {}
     run_slots: dict[int, list[int]] = {}
@@ -437,24 +467,26 @@ def assign_rooms(
         run_slots[run_id] = slots
     run_room: dict[int, Room] = {}
 
-    # Une séance dont la règle nomme PLUSIEURS salles (« H.103, sinon H.005 »)
-    # choisit avant les autres, en laissant la première à qui n'a qu'elle :
-    # `sans_autre_choix[salle]` = créneaux où une séance ne veut que cette
-    # salle. Sans cela, traitée dans l'ordre des horaires, elle prenait H.103
-    # à la séance d'anglais du même créneau, qui partait en salle ordinaire ;
-    # traitée après tout le monde, elle trouvait sa seconde salle déjà prise
-    # par une séance qui pouvait aller ailleurs. Le calcul des horaires
-    # compte de la même façon (`salles_rares.add_rare_room_penalties`).
+    rule_cache: dict[tuple[str, str, bool], RoomAssignmentRule | None] = {}
+    auto_rooms_cache: dict[int, list[Room]] = {}
+    voulues_cache: dict[int, list[str]] = {}
     regle_de: dict[str, RoomAssignmentRule | None] = {}
     sans_autre_choix: dict[str, set[int]] = defaultdict(set)
     for p in sorted_placements:
         s = sessions_by_id.get(p.session_id)
         type_s = getattr(s, "session_type", None)
-        regle = _find_matching_rule(
-            rules, p.course_code, type_s.value if type_s else "TP", bool(getattr(s, "is_eval", False))
-        )
+        st_v = type_s.value if type_s else "TP"
+        ev = bool(getattr(s, "is_eval", False))
+        ckey = (p.course_code, st_v, ev)
+        if ckey not in rule_cache:
+            rule_cache[ckey] = _find_matching_rule(rules, p.course_code, st_v, ev)
+        regle = rule_cache[ckey]
         regle_de[p.session_id] = regle
-        voulues = salles_voulues(rooms, regle)
+        rk = id(regle) if regle is not None else 0
+        voulues = voulues_cache.get(rk)
+        if voulues is None:
+            voulues = salles_voulues(rooms, regle)
+            voulues_cache[rk] = voulues
         if len(voulues) == 1:
             sans_autre_choix[voulues[0]].update(
                 _occupied_indices(p, max(1, getattr(s, "duration_slots", 1)))
@@ -480,62 +512,33 @@ def assign_rooms(
         duo_room = duo_overrides.get(placement.session_id)
         if duo_room is not None:
             duo_slots = _occupied_indices(placement, duration)
-            # La salle de duo n'est prise QUE si elle est réellement libre.
-            #
-            # BUG RÉEL trouvé le 26/08/2026 en vérifiant le run `odd26` : cette
-            # branche prenait la salle sans jamais consulter `room_schedule`.
-            # Une séance ordinaire traitée plus tôt pouvait déjà l'occuper, et
-            # les deux se retrouvaient dans la MÊME pièce au MÊME créneau —
-            # 4 cas dans le planning de production (H.007, H.008, H.201,
-            # H.203), invisibles au tableau de bord qui ne contrôlait que la
-            # capacité, jamais l'occupation.
-            #
-            # C'est exactement le défaut déjà corrigé le 06/08/2026 sur la
-            # branche `same_room` ci-dessous ; il subsistait ici. Même remède :
-            # à défaut de salle libre, on retombe sur la sélection normale
-            # plutôt que de garantir la salle de duo au prix d'un conflit
-            # physique. Le duo perd alors sa salle dédiée — un désagrément —
-            # là où le double-booking envoie deux groupes au même endroit.
             if _libre(duo_room.id, duo_slots, course_code):
                 _occuper(duo_room.id, duo_slots, course_code)
                 results.append(_with_room(placement, duo_room))
                 continue
 
-        rule = _find_matching_rule(rules, course_code, st_value, is_eval)
+        rule = regle_de.get(placement.session_id)
         preferred = rule.preferred_room_types if rule else [RoomType.STANDARD]
         fallback = rule.fallback_room_types if rule else [RoomType.STANDARD, RoomType.AMPHI]
         same_room = rule.same_room_for_course if rule else False
-        # Salles éligibles à CE choix automatique (exclut `placement_auto=
-        # False`, sauf nommage explicite par la règle) — cf. `_auto_eligible`.
-        auto_rooms = _auto_eligible(rooms, rule)
+        rk = id(rule) if rule is not None else 0
+        auto_rooms = auto_rooms_cache.get(rk)
+        if auto_rooms is None:
+            auto_rooms = _auto_eligible(rooms, rule)
+            auto_rooms_cache[rk] = auto_rooms
         nommees = rule.preferred_room_ids if rule else []
 
         occupied = _occupied_indices(placement, duration)
 
-        # Une éval ne réutilise jamais la salle de CM en cache : elle doit
-        # passer par la règle dédiée (A.018), même si le CM normal du même
-        # cours a déjà été placé ailleurs (ex. WR107 CM2 = évaluation).
-        #
-        # Bug réel corrigé (06/08/2026, trouvé en vérifiant le run Groupe A
-        # après les correctifs du jour) : cette branche affectait la salle
-        # en cache SANS jamais vérifier `room_schedule` ni le mettre à jour
-        # — un 2e cours (parcours différent) pouvait légitimement récupérer
-        # la MÊME salle au MÊME créneau via le chemin normal ci-dessous,
-        # créant un vrai double-booking physique (ex. amphi H.018 partagé
-        # par un CM BUT1 et un CM BUT2-DEV-FI simultanés). Retombe
-        # maintenant sur la sélection normale (avec mise à jour de
-        # `room_schedule`) si la salle habituelle du cours est déjà prise
-        # à CE créneau précis, plutôt que de garantir "même salle" au prix
-        # d'une double réservation.
         if same_room and st_value == "CM" and not is_eval and course_code in course_cm_room:
             room_id = course_cm_room[course_code]
-            room = next((r for r in rooms if r.id == room_id), None)
+            room = room_by_id.get(room_id)
             if room is not None and _libre(room.id, occupied, course_code):
                 _occuper(room.id, occupied, course_code)
                 results.append(_with_room(placement, room))
                 continue
 
-        needed = _headcount_for_groups(placement.group_ids, groups)
+        needed = _headcount_for_groups(placement.group_ids, groups, group_map)
 
         # Séance faisant suite à une série déjà pourvue : la salle lui est
         # déjà réservée (cf. `run_room`), aucun changement possible.

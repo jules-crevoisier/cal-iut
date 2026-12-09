@@ -167,6 +167,9 @@ def add_journee_etudiant_penalties(
     weeks: int,
     preferences: Preferences = ORIGINE,
     deja_pris: dict[str, set[tuple[int, int, int]]] | None = None,
+    *,
+    slot_bools: dict[tuple[str, int], cp_model.IntVar | int] | None = None,
+    assume_cohort_no_overlap: bool = True,
 ) -> list[cp_model.LinearExpr]:
     """Pénalités de la journée de chaque cohorte (cf. en-tête du module).
 
@@ -187,26 +190,33 @@ def add_journee_etudiant_penalties(
         return []
     jours = weeks * DAYS_PER_WEEK
 
-    # « La séance commence à cette position » : un booléen par séance et par
-    # début possible, partagé par toutes les cohortes qui la suivent.
-    debuts: dict[str, dict[int, cp_model.IntVar]] = {}
+    debuts: dict[str, dict[int, cp_model.IntVar | int]] = {}
 
-    def debuts_de(s: SessionToPlace) -> dict[int, cp_model.IntVar]:
+    def debuts_de(s: SessionToPlace) -> dict[int, cp_model.IntVar | int]:
         connus = debuts.get(s.id)
         if connus is None:
-            duree = max(1, s.duration_slots)
-            valides = _valid_duration_starts(duree)
-            connus = {
-                j * SLOTS_PER_DAY + k: model.new_bool_var(f"deb_{s.id}_{j}_{k}")
-                for j in range(jours) for k in sorted(valides)
-            }
-            model.add_exactly_one(connus.values())
-            model.add(session_starts[s.id] == sum(p * b for p, b in connus.items()))
+            if slot_bools is not None:
+                horizon = jours * SLOTS_PER_DAY
+                connus = {
+                    t: slot_bools[(s.id, t)]
+                    for t in range(horizon)
+                    if (s.id, t) in slot_bools
+                }
+            else:
+                duree = max(1, s.duration_slots)
+                valides = _valid_duration_starts(duree)
+                connus = {
+                    j * SLOTS_PER_DAY + k: model.new_bool_var(f"deb_{s.id}_{j}_{k}")
+                    for j in range(jours) for k in sorted(valides)
+                }
+                model.add_exactly_one(connus.values())
+                model.add(session_starts[s.id] == sum(p * b for p, b in connus.items()))
             debuts[s.id] = connus
         return connus
 
     deja_pris = deja_pris or {}
     fixe = model.new_constant(1)
+    present_const = model.new_constant(1)
     penalites: list[cp_model.LinearExpr] = []
     for cle, parcours, siennes in cohortes:
         fixes = {
@@ -215,7 +225,7 @@ def add_journee_etudiant_penalties(
         }
         nom = cle.replace(":", "_").replace("-", "_")
         # Ce qui occupe chaque créneau de chaque jour.
-        occupants: dict[int, list[cp_model.IntVar]] = {q: [] for q in range(jours * SLOTS_PER_DAY)}
+        occupants: dict[int, list[cp_model.IntVar | int]] = {q: [] for q in range(jours * SLOTS_PER_DAY)}
         for s in siennes:
             duree = max(1, s.duration_slots)
             for p, b in debuts_de(s).items():
@@ -225,25 +235,37 @@ def add_journee_etudiant_penalties(
         sans_8h = bool(preferences.huit_heures) and parcours in preferences.parcours_sans_8h
         for j in range(jours):
             jour_de_semaine = j % DAYS_PER_WEEK
-            if not any(occupants[j * SLOTS_PER_DAY + k] for k in range(SLOTS_PER_DAY)):
+            day_base = j * SLOTS_PER_DAY
+            if not any(occupants[day_base + k] for k in range(SLOTS_PER_DAY)):
                 continue  # aucune séance du modèle ne peut tomber ce jour-là
             pris: list[cp_model.IntVar | None] = []
             for k in range(SLOTS_PER_DAY):
-                qui = occupants[j * SLOTS_PER_DAY + k]
-                if j * SLOTS_PER_DAY + k in fixes:
+                q_slot = day_base + k
+                qui = occupants[q_slot]
+                if q_slot in fixes:
                     pris.append(fixe)
                     continue
                 if not qui:
                     pris.append(None)
                     continue
+                if any(isinstance(x, int) and x == 1 for x in qui):
+                    pris.append(present_const)
+                    continue
+                if len(qui) == 1 and assume_cohort_no_overlap:
+                    pris.append(qui[0])
+                    continue
                 o = model.new_bool_var(f"pris_{nom}_{j}_{k}")
-                model.add(sum(qui) >= 1).only_enforce_if(o)
-                model.add(sum(qui) == 0).only_enforce_if(o.Not())
+                if assume_cohort_no_overlap:
+                    model.add(o == cp_model.LinearExpr.sum(qui))
+                else:
+                    qui_expr = cp_model.LinearExpr.sum(qui)
+                    model.add(qui_expr >= 1).only_enforce_if(o)
+                    model.add(qui_expr == 0).only_enforce_if(o.Not())
                 pris.append(o)
             presents = [o for o in pris if o is not None]
             if not presents:
                 continue
-            creneaux = sum(presents)
+            creneaux = cp_model.LinearExpr.sum(presents)
 
             if preferences.lundi_8h and jour_de_semaine == 0 and pris[0] is not None and pris[0] is not fixe:
                 penalites.append(pris[0] * preferences.lundi_8h)
@@ -265,40 +287,39 @@ def add_journee_etudiant_penalties(
                 penalites.append(trop * preferences.depassement)
 
             if len(presents) == 1:
-                # Un seul créneau possible ce jour-là : venir, c'est venir pour
-                # une séance seule.
                 cout = preferences.jour_de_presence + preferences.seance_seule
                 if cout:
                     penalites.append(presents[0] * cout)
                 continue
 
             if preferences.jour_de_presence or preferences.seance_seule:
-                vient = model.new_bool_var(f"vient_{nom}_{j}")
-                model.add_max_equality(vient, presents)
+                if present_const in presents or fixe in presents:
+                    vient = model.new_constant(1)
+                else:
+                    vient = model.new_bool_var(f"vient_{nom}_{j}")
+                    model.add_max_equality(vient, presents)
                 if preferences.jour_de_presence:
                     penalites.append(vient * preferences.jour_de_presence)
                 if preferences.seance_seule:
-                    plusieurs = model.new_bool_var(f"plus_{nom}_{j}")
-                    model.add(creneaux >= 2).only_enforce_if(plusieurs)
                     seule = model.new_bool_var(f"seul_{nom}_{j}")
-                    model.add(seule >= vient - plusieurs)
+                    model.add(seule >= 2 * vient - creneaux)
                     penalites.append(seule * preferences.seance_seule)
 
             if preferences.trou:
-                # Un créneau libre est un trou s'il y a cours avant ET après
-                # lui dans la journée.
                 avant: list[cp_model.IntVar | None] = [None] * SLOTS_PER_DAY
                 apres: list[cp_model.IntVar | None] = [None] * SLOTS_PER_DAY
                 cumul: cp_model.IntVar | None = None
                 for k in range(SLOTS_PER_DAY):
                     avant[k] = cumul
-                    cumul = _ou(model, cumul, pris[k], f"av_{nom}_{j}_{k}")
+                    cumul = _ou(model, cumul, pris[k], f"av_{nom}_{j}_{k}", present_const, fixe)
                 cumul = None
                 for k in reversed(range(SLOTS_PER_DAY)):
                     apres[k] = cumul
-                    cumul = _ou(model, cumul, pris[k], f"ap_{nom}_{j}_{k}")
+                    cumul = _ou(model, cumul, pris[k], f"ap_{nom}_{j}_{k}", present_const, fixe)
                 for k in range(1, SLOTS_PER_DAY - 1):
                     if avant[k] is None or apres[k] is None:
+                        continue
+                    if pris[k] is present_const or pris[k] is fixe:
                         continue
                     trou = model.new_bool_var(f"trou_{nom}_{j}_{k}")
                     occupe = pris[k] if pris[k] is not None else 0
@@ -312,12 +333,18 @@ def _ou(
     a: cp_model.IntVar | None,
     b: cp_model.IntVar | None,
     nom: str,
+    present_const: cp_model.IntVar | None = None,
+    fixe: cp_model.IntVar | None = None,
 ) -> cp_model.IntVar | None:
     """`a ou b`, l'un des deux pouvant manquer."""
     if a is None:
         return b
     if b is None:
         return a
+    if a is present_const or a is fixe:
+        return a
+    if b is present_const or b is fixe:
+        return b
     c = model.new_bool_var(nom)
     model.add_max_equality(c, [a, b])
     return c

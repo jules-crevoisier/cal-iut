@@ -357,6 +357,8 @@ def add_tp_au_meme_niveau_constraints(
     sessions: list[SessionToPlace],
     session_starts: dict[str, cp_model.IntVar],
     groups: list[Group] | None,
+    *,
+    domains: dict[str, set[int]] | None = None,
 ) -> int:
     """Quand un TD a lieu, tous les groupes de TP en sont au même point.
 
@@ -368,23 +370,43 @@ def add_tp_au_meme_niveau_constraints(
     nombre de contraintes posées.
     """
     tds = td_par_parcours([s for s in sessions if s.id in session_starts], groups)
-    cotes: dict[tuple[str, str], cp_model.IntVar] = {}
+    cotes: dict[tuple[str, str], cp_model.IntVar | int] = {}
 
-    def _avant(sid: str, td_id: str) -> cp_model.IntVar:
+    def _avant(sid: str, td_id: str) -> cp_model.IntVar | int:
         cle = (sid, td_id)
-        if cle not in cotes:
-            avant = model.new_bool_var(f"niv_{sid}_{td_id}")
-            model.add(session_starts[sid] < session_starts[td_id]).only_enforce_if(avant)
-            model.add(session_starts[sid] >= session_starts[td_id]).only_enforce_if(avant.Not())
-            cotes[cle] = avant
-        return cotes[cle]
+        if cle in cotes:
+            return cotes[cle]
+        if domains is not None:
+            ds = domains.get(sid)
+            dt = domains.get(td_id)
+            if ds and dt:
+                if max(ds) < min(dt):
+                    cotes[cle] = 1
+                    return 1
+                if min(ds) >= max(dt):
+                    cotes[cle] = 0
+                    return 0
+        avant = model.new_bool_var(f"niv_{sid}_{td_id}")
+        model.add(session_starts[sid] < session_starts[td_id]).only_enforce_if(avant)
+        model.add(session_starts[sid] >= session_starts[td_id]).only_enforce_if(avant.Not())
+        cotes[cle] = avant
+        return avant
 
     count = 0
     for parcours, a, b in seances_jumelles(sessions, groups):
         if a.session_type != SessionType.TP or a.id not in session_starts or b.id not in session_starts:
             continue
         for td in tds.get((a.course_code, a.semestre, parcours), ()):
-            model.add(_avant(a.id, td.id) == _avant(b.id, td.id))
+            va = _avant(a.id, td.id)
+            vb = _avant(b.id, td.id)
+            if va is vb:
+                continue
+            if isinstance(va, int) and isinstance(vb, int):
+                if va != vb:
+                    model.add_bool_or([])
+                    count += 1
+                continue
+            model.add(va == vb)
             count += 1
     return count
 
@@ -434,19 +456,30 @@ def add_td_avant_tp_penalties(
     session_starts: dict[str, cp_model.IntVar],
     groups: list[Group] | None,
     weight: int,
-) -> list[cp_model.IntVar]:
+    *,
+    domains: dict[str, set[int]] | None = None,
+) -> list[cp_model.LinearExprT]:
     """Pénalité pour chaque TP placé avant le TD que la progression met
     devant lui (cf. `paires_td_avant_tp`). Dernier recours, pas un interdit."""
-    penalites: list[cp_model.IntVar] = []
+    if weight <= 0:
+        return []
+    penalites: list[cp_model.LinearExprT] = []
     for index, (td_id, tp_id) in enumerate(paires_td_avant_tp_par_cohorte(sessions, groups)):
         if td_id not in session_starts or tp_id not in session_starts:
             continue
+        if domains is not None:
+            dt = domains.get(td_id)
+            dp = domains.get(tp_id)
+            if dt and dp:
+                if min(dp) > max(dt):
+                    continue
+                if max(dp) < min(dt):
+                    penalites.append(model.new_int_var(weight, weight, f"tpavpen_{index}"))
+                    continue
         en_avance = model.new_bool_var(f"tpav_{index}")
         model.add(session_starts[tp_id] < session_starts[td_id]).only_enforce_if(en_avance)
         model.add(session_starts[tp_id] > session_starts[td_id]).only_enforce_if(en_avance.Not())
-        pen = model.new_int_var(0, weight, f"tpavpen_{index}")
-        model.add(pen == weight * en_avance)
-        penalites.append(pen)
+        penalites.append(en_avance * weight)
     return penalites
 
 
@@ -455,6 +488,8 @@ def add_pedagogical_sequence_constraints(
     sessions: list[SessionToPlace],
     session_starts: dict[str, cp_model.IntVar],
     groups: list[Group] | None = None,
+    *,
+    edges_out: list[tuple[str, str]] | None = None,
 ) -> None:
     """
     Ordre pédagogique : séance ordre N avant séance ordre N+1 au sein d'un même
@@ -495,10 +530,15 @@ def add_pedagogical_sequence_constraints(
 
     for key, group_sessions in by_group_course.items():
         for prev, nxt in paires_d_ordre_d_une_vue(group_sessions):
-            model.add(session_starts[prev.id] < session_starts[nxt.id])
+            if edges_out is not None:
+                edges_out.append((prev.id, nxt.id))
+            else:
+                model.add(session_starts[prev.id] < session_starts[nxt.id])
 
     if groups:
-        _add_eval_after_cohort_content_constraints(model, sessions, session_starts, groups)
+        _add_eval_after_cohort_content_constraints(
+            model, sessions, session_starts, groups, edges_out=edges_out
+        )
 
 
 def cohort_sequence_pairs(
@@ -564,6 +604,8 @@ def add_cohort_sequence_constraints(
     *,
     soft_weight: int = 0,
     penalties: list | None = None,
+    edges_out: list[tuple[str, str]] | None = None,
+    active_ids: set[str] | None = None,
 ) -> int:
     """
     Version DURE de `cohort_sequence_pairs`, applicable dès lors que les deux
@@ -586,11 +628,15 @@ def add_cohort_sequence_constraints(
     """
     if not groups:
         return 0
+    valid_ids = active_ids if active_ids is not None else session_starts
     count = 0
     for index, (before, after) in enumerate(cohort_sequence_pairs(sessions, groups)):
-        if before not in session_starts or after not in session_starts:
+        if before not in valid_ids or after not in valid_ids:
             continue
         count += 1
+        if edges_out is not None and soft_weight <= 0:
+            edges_out.append((before, after))
+            continue
         if soft_weight <= 0:
             model.add(session_starts[before] < session_starts[after])
             continue
@@ -610,6 +656,8 @@ def _add_eval_after_cohort_content_constraints(
     sessions: list[SessionToPlace],
     session_starts: dict[str, cp_model.IntVar],
     groups: list[Group],
+    *,
+    edges_out: list[tuple[str, str]] | None = None,
 ) -> None:
     """Une éval (is_eval) doit suivre le DERNIER contenu de CHAQUE cohorte réelle."""
     from cal_iut.solver.resources import build_student_cohorts
@@ -636,7 +684,10 @@ def _add_eval_after_cohort_content_constraints(
             last = max(cohort_non_evals, key=lambda s: s.sequence_order or 0)
             for e in evals:
                 if (last.sequence_order or 0) < (e.sequence_order or 0):
-                    model.add(session_starts[last.id] < session_starts[e.id])
+                    if edges_out is not None:
+                        edges_out.append((last.id, e.id))
+                    else:
+                        model.add(session_starts[last.id] < session_starts[e.id])
 
 
 def add_group_sync_penalties(
@@ -816,6 +867,8 @@ def add_session_date_window_constraints(
     calendar: AcademicCalendar,
     week_offset: int,
     weeks: int,
+    *,
+    domains: dict[str, set[int]] | None = None,
 ) -> None:
     """
     Borne certaines séances à une FENÊTRE DE DATES CIVILES, ciblées par leur
@@ -874,6 +927,21 @@ def add_session_date_window_constraints(
 
         for session in targets:
             duration = max(1, session.duration_slots)
+            if domains is not None:
+                valid_set = {
+                    t for t in allowed
+                    if all((t + k) in allowed for k in range(duration))
+                }
+                if not valid_set:
+                    warnings.warn(
+                        f"{rule.course_code} : aucune place de {duration} créneau(x) dans la "
+                        f"fenêtre {_window_label(rule)} — contrainte ignorée "
+                        f"pour la séance {session.id}.",
+                        stacklevel=2,
+                    )
+                    continue
+                domains[session.id] &= valid_set
+                continue
             valid = [
                 [t] for t in sorted(allowed)
                 if all((t + k) in allowed for k in range(duration))
@@ -895,6 +963,8 @@ def add_planning_event_block_constraints(
     session_starts: dict[str, cp_model.IntVar],
     blocked_by_parcours: dict[str, set[tuple[int, int, int]]],
     weeks: int,
+    *,
+    domains: dict[str, set[int]] | None = None,
 ) -> None:
     """
     Interdit tout cours classique sur un créneau précis occupé par un
@@ -936,6 +1006,12 @@ def add_planning_event_block_constraints(
         if not blocked:
             continue
         duration = max(1, session.duration_slots)
+        if domains is not None:
+            dom = domains[session.id]
+            for t in blocked:
+                for k in range(duration):
+                    dom.discard(t - k)
+            continue
         start = session_starts[session.id]
         for t in blocked:
             _forbid_slot_for_duration(model, start, t, duration)
@@ -961,6 +1037,8 @@ def add_duration_domain_constraints(
     sessions: list[SessionToPlace],
     session_starts: dict[str, cp_model.IntVar],
     weeks: int,
+    *,
+    domains: dict[str, set[int]] | None = None,
 ) -> None:
     """
     Séance "double" (`duration_slots>1`, ex. TP collé en bloc de 3h = 2×1h30,
@@ -985,6 +1063,9 @@ def add_duration_domain_constraints(
         if duration <= 1:
             continue
         valid_starts = starts_cache.setdefault(duration, _valid_duration_starts(duration))
+        if domains is not None:
+            domains[session.id] = {t for t in domains[session.id] if t % SLOTS_PER_DAY in valid_starts}
+            continue
         start = session_starts[session.id]
         for t in range(horizon):
             if t % SLOTS_PER_DAY not in valid_starts:
@@ -1016,14 +1097,23 @@ def add_blocked_calendar_constraints(
     session_starts: dict[str, cp_model.IntVar],
     calendar: AcademicCalendar,
     weeks: int,
+    *,
+    domains: dict[str, set[int]] | None = None,
 ) -> None:
     """Interdit les créneaux sur jours fériés / pauses pédagogiques."""
     blocked = calendar.blocked_time_indices(weeks)
     if not blocked:
         return
+    horizon = weeks * DAYS_PER_WEEK * SLOTS_PER_DAY
+    if domains is not None:
+        blocked_h = {t for t in blocked if 0 <= t < horizon}
+        if blocked_h:
+            for dom in domains.values():
+                dom -= blocked_h
+        return
     for start in session_starts.values():
         for t in blocked:
-            if 0 <= t < weeks * DAYS_PER_WEEK * SLOTS_PER_DAY:
+            if 0 <= t < horizon:
                 model.add(start != t)
 
 
@@ -1217,6 +1307,8 @@ def add_student_presence_constraints(
     calendar: AcademicCalendar,
     week_offset: int,
     weeks: int,
+    *,
+    domains: dict[str, set[int]] | None = None,
 ) -> None:
     """Pour les parcours FC : n'autoriser que les jours de présence alternance."""
     slots_per_week = DAYS_PER_WEEK * SLOTS_PER_DAY
@@ -1225,6 +1317,7 @@ def add_student_presence_constraints(
         for key in presence.parcours_keys:
             presence_by_parcours[key] = presence
 
+    allowed_times_cache: dict[str, list[int]] = {}
     for session in sessions:
         presence = presence_by_parcours.get(session.parcours)
         if not presence or not presence.presence_dates:
@@ -1233,19 +1326,22 @@ def add_student_presence_constraints(
         if "FC" not in session.parcours:
             continue
 
-        allowed = allowed_week_days_for_parcours(presence, calendar, week_offset, weeks)
-        if not allowed:
-            continue
-
-        allowed_times: list[int] = []
-        for week, day in allowed:
-            base = week * slots_per_week + day * SLOTS_PER_DAY
-            allowed_times.extend(range(base, base + SLOTS_PER_DAY))
+        allowed_times = allowed_times_cache.get(session.parcours)
+        if allowed_times is None:
+            allowed = allowed_week_days_for_parcours(presence, calendar, week_offset, weeks)
+            allowed_times = []
+            for week, day in allowed:
+                base = week * slots_per_week + day * SLOTS_PER_DAY
+                allowed_times.extend(range(base, base + SLOTS_PER_DAY))
+            allowed_times_cache[session.parcours] = allowed_times
 
         if not allowed_times:
             continue
 
-        model.add_allowed_assignments([session_starts[session.id]], [[t] for t in allowed_times])
+        if domains is not None:
+            domains[session.id] &= set(allowed_times)
+        else:
+            model.add_allowed_assignments([session_starts[session.id]], [[t] for t in allowed_times])
 
 
 def _week_parity(
@@ -1279,6 +1375,8 @@ def add_teacher_availability_constraints(
     weeks: int,
     calendar: AcademicCalendar | None = None,
     week_offset: int = 0,
+    *,
+    domains: dict[str, set[int]] | None = None,
 ) -> None:
     """
     Contraintes dures de disponibilité enseignant, quatre mécanismes :
@@ -1328,6 +1426,7 @@ def add_teacher_availability_constraints(
 
     for session in sessions:
         duration = max(1, session.duration_slots)
+        dom = domains[session.id] if domains is not None else None
         for teacher_code in session.teacher_codes:
             teacher_avail = avail_by_code.get(teacher_code)
             if not teacher_avail:
@@ -1337,7 +1436,11 @@ def add_teacher_availability_constraints(
                 for day, slot in teacher_avail.forbidden_slots:
                     forbidden_time = week * slots_per_week + day * SLOTS_PER_DAY + slot
                     if 0 <= forbidden_time < horizon:
-                        _forbid_slot_for_duration(model, session_starts[session.id], forbidden_time, duration)
+                        if dom is not None:
+                            for k in range(duration):
+                                dom.discard(forbidden_time - k)
+                        else:
+                            _forbid_slot_for_duration(model, session_starts[session.id], forbidden_time, duration)
 
             # Dates absolues (JSON contraintes enseignants)
             forbidden_dates_raw = teacher_avail.metadata.get("forbidden_dates") or []
@@ -1351,18 +1454,14 @@ def add_teacher_availability_constraints(
                     rel = abs_week - week_offset
                     if 0 <= rel < weeks:
                         base = rel * slots_per_week + day * SLOTS_PER_DAY
-                        for slot in range(SLOTS_PER_DAY):
-                            model.add(session_starts[session.id] != base + slot)
+                        if dom is not None:
+                            for slot in range(SLOTS_PER_DAY):
+                                dom.discard(base + slot)
+                        else:
+                            for slot in range(SLOTS_PER_DAY):
+                                model.add(session_starts[session.id] != base + slot)
 
             # Indisponibilités à une DATE et un HORAIRE précis
-            # (`TeacherDateSlotRule`) — ex. pré-rentrée BUT2 FC alternants du
-            # 3 septembre 2026, 9h30-12h30 : FLI et AFR
-            # doivent y être, sans pour autant perdre leur après-midi.
-            #
-            # `_forbid_slot_for_duration` et non un simple `!=` : sans lui, un
-            # bloc de 3h démarrant AVANT le créneau interdit le recouvrirait
-            # quand même — l'enseignant serait en cours à l'heure où on le veut
-            # ailleurs.
             for regle in teacher_avail.forbidden_date_slots:
                 if not calendar:
                     break
@@ -1376,9 +1475,13 @@ def add_teacher_availability_constraints(
                 base = rel * slots_per_week + day * SLOTS_PER_DAY
                 for slot in regle.slots:
                     if 0 <= slot < SLOTS_PER_DAY:
-                        _forbid_slot_for_duration(
-                            model, session_starts[session.id], base + slot, duration
-                        )
+                        if dom is not None:
+                            for k in range(duration):
+                                dom.discard(base + slot - k)
+                        else:
+                            _forbid_slot_for_duration(
+                                model, session_starts[session.id], base + slot, duration
+                            )
 
             # Indisponibilités à parité de semaine (ex. TCA)
             if teacher_avail.week_parity_rules:
@@ -1396,9 +1499,13 @@ def add_teacher_availability_constraints(
                             continue
                         base = rel * slots_per_week + rule.day * SLOTS_PER_DAY
                         for slot in rule.slots:
-                            _forbid_slot_for_duration(
-                                model, session_starts[session.id], base + slot, duration
-                            )
+                            if dom is not None:
+                                for k in range(duration):
+                                    dom.discard(base + slot - k)
+                            else:
+                                _forbid_slot_for_duration(
+                                    model, session_starts[session.id], base + slot, duration
+                                )
 
             # Liste blanche (créneaux et/ou dates)
             if teacher_code not in allowed_cache:
@@ -1406,15 +1513,26 @@ def add_teacher_availability_constraints(
             allowed = allowed_cache[teacher_code]
             if allowed is None:
                 continue
+            if dom is not None:
+                valid_set = {
+                    t for t in allowed
+                    if all((t + k) in allowed for k in range(duration))
+                }
+                if not valid_set:
+                    warnings.warn(
+                        f"{teacher_code} : aucun créneau de sa liste blanche ne peut "
+                        f"accueillir une séance de {duration} créneau(x) "
+                        f"({session.course_code}) — liste blanche ignorée pour cette séance.",
+                        stacklevel=2,
+                    )
+                    continue
+                dom &= valid_set
+                continue
             valid_starts = [
                 [t] for t in sorted(allowed)
                 if all((t + k) in allowed for k in range(duration))
             ]
             if not valid_starts:
-                # `add_allowed_assignments([], ...)` rendrait le modèle
-                # infaisable sans dire pourquoi. On avertit explicitement et on
-                # laisse la séance libre : un run dégradé mais diagnosticable
-                # vaut mieux qu'un INFEASIBLE muet.
                 warnings.warn(
                     f"{teacher_code} : aucun créneau de sa liste blanche ne peut "
                     f"accueillir une séance de {duration} créneau(x) "
@@ -1434,6 +1552,8 @@ def add_thursday_afternoon_pac_lock(
     sessions: list[SessionToPlace],
     session_starts: dict[str, cp_model.IntVar],
     weeks: int,
+    *,
+    domains: dict[str, set[int]] | None = None,
 ) -> None:
     """
     Jeudi après-midi (14h00-18h30) verrouillé pour la Formation Initiale (S1/S2 et
@@ -1457,8 +1577,14 @@ def add_thursday_afternoon_pac_lock(
     for session in sessions:
         if _is_fc_parcours(session.parcours):
             continue
-        start = session_starts[session.id]
         duration = max(1, session.duration_slots)
+        if domains is not None:
+            dom = domains[session.id]
+            for t in forbidden:
+                for k in range(duration):
+                    dom.discard(t - k)
+            continue
+        start = session_starts[session.id]
         for t in forbidden:
             _forbid_slot_for_duration(model, start, t, duration)
 
@@ -1675,6 +1801,8 @@ def add_duo_synchronized_rare_room_constraints(
     sessions: list[SessionToPlace],
     session_starts: dict[str, cp_model.IntVar],
     duos: list[TeacherDuo],
+    *,
+    pairs_by_room_out: dict[tuple[str, str], list[tuple[str, str]]] | None = None,
 ) -> None:
     """
     Duo d'enseignants co-animant en simultané sur une salle rare dédoublée
@@ -1713,8 +1841,13 @@ def add_duo_synchronized_rare_room_constraints(
 
     from cal_iut.solver.resources import add_aliased_no_overlap
 
+    by_room = duo_episode_pairs_by_room(sessions, duos)
+    if pairs_by_room_out is not None:
+        pairs_by_room_out.update(by_room)
+        return
+
     durations = {s.id: max(1, s.duration_slots) for s in sessions}
-    for room_pair, pairs in duo_episode_pairs_by_room(sessions, duos).items():
+    for room_pair, pairs in by_room.items():
         representative_ids: list[str] = []
         for sid1, sid2 in pairs:
             model.add(session_starts[sid1] == session_starts[sid2])

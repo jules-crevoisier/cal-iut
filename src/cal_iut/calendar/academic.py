@@ -100,6 +100,17 @@ class AcademicCalendar:
     def weeks(self) -> int:
         return len(self.teaching_mondays)
 
+    def _monday_index(self) -> dict[date, int]:
+        """Index paresseux `lundi -> week_index` (O(1) pour `date_to_week_day_any`)."""
+        n = len(self.teaching_mondays)
+        sig = (n, self.teaching_mondays[0], self.teaching_mondays[-1]) if n else (0, None, None)
+        if getattr(self, "_monday_index_sig", None) != sig:
+            index = {m: i for i, m in enumerate(self.teaching_mondays)}
+            object.__setattr__(self, "_monday_index_cache", index)
+            object.__setattr__(self, "_monday_index_sig", sig)
+            return index
+        return getattr(self, "_monday_index_cache")
+
     def _label_for_monday(self, monday: date) -> str:
         friday = monday + timedelta(days=4)
         dept_n = department_week_number(monday)
@@ -140,7 +151,7 @@ class AcademicCalendar:
         start_monday = self.teaching_mondays[week_offset]
         end_monday = self.teaching_mondays[end_index]
 
-        teaching_index_by_monday = {m: i for i, m in enumerate(self.teaching_mondays)}
+        teaching_index_by_monday = self._monday_index()
         rows: list[dict[str, object]] = []
         cursor = start_monday
         while cursor <= end_monday:
@@ -174,9 +185,8 @@ class AcademicCalendar:
         if d.weekday() > 4:
             return None
         monday = d - timedelta(days=d.weekday())
-        try:
-            week = self.teaching_mondays.index(monday)
-        except ValueError:
+        week = self._monday_index().get(monday)
+        if week is None:
             return None
         return week, d.weekday()
 

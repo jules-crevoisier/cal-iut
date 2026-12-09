@@ -48,14 +48,27 @@ def build_student_cohorts(groups: list[Group]) -> dict[str, set[str]]:
     - CM promo + TD parent + son TP (pas l'autre TP du binôme)
     - Clé = id du TP (ou du TD s'il n'a pas de TP)
     """
+    from cal_iut.models.group_scope import resolve_tp_ids_for_td
+
     cohorts: dict[str, set[str]] = {}
     promo_by_parcours = {g.parcours: g.id for g in groups if g.kind == "promo"}
     tp_groups = [g for g in groups if g.kind == "tp"]
     td_groups = [g for g in groups if g.kind == "td"]
 
+    # Indexation O(|G|) des liens TD <-> TP par parcours au lieu de boucles imbriquées.
+    td_by_tp_id: dict[str, Group] = {}
+    covered_tds: set[str] = set()
+    for td in td_groups:
+        resolved_tps = resolve_tp_ids_for_td(td, groups)
+        if resolved_tps:
+            covered_tds.add(td.id)
+            for tp_id in resolved_tps:
+                if tp_id not in td_by_tp_id:
+                    td_by_tp_id[tp_id] = td
+
     for tp in tp_groups:
         cohort: set[str] = {tp.id}
-        parent = parent_td_for_tp(tp, groups)
+        parent = td_by_tp_id.get(tp.id)
         if parent:
             cohort.add(parent.id)
         promo = promo_by_parcours.get(tp.parcours)
@@ -64,11 +77,6 @@ def build_student_cohorts(groups: list[Group]) -> dict[str, set[str]]:
         cohorts[f"student:{tp.id}"] = cohort
 
     # TD sans TP résolu : cohorte promo+TD
-    covered_tds = {
-        parent_td_for_tp(tp, groups).id
-        for tp in tp_groups
-        if parent_td_for_tp(tp, groups) is not None
-    }
     for td in td_groups:
         if td.id in covered_tds:
             continue
@@ -111,10 +119,20 @@ def add_student_and_teacher_no_overlap(
         return
 
     cohorts = build_student_cohorts(groups)
+    # Index inversé group_id -> cohortes pour éviter le produit cartésien O(|C|*|S|).
+    cohorts_by_group: dict[str, list[str]] = {}
     for resource_key, cohort_ids in cohorts.items():
-        sids = [
-            s.id
-            for s in sessions
-            if cohort_ids.intersection(s.group_ids)
-        ]
+        for gid in cohort_ids:
+            cohorts_by_group.setdefault(gid, []).append(resource_key)
+
+    sids_by_cohort: dict[str, list[str]] = {rk: [] for rk in cohorts}
+    for s in sessions:
+        matched: set[str] = set()
+        for gid in s.group_ids:
+            for rk in cohorts_by_group.get(gid, ()):
+                matched.add(rk)
+        for rk in matched:
+            sids_by_cohort[rk].append(s.id)
+
+    for resource_key, sids in sids_by_cohort.items():
         add_aliased_no_overlap(model, session_starts, sids, resource_key, durations)

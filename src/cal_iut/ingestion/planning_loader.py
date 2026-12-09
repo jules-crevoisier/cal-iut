@@ -21,6 +21,7 @@ périmètre pour 2026-2027 (cf. `pipeline.py::SEMESTRE_GROUPS`).
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from collections import defaultdict
@@ -121,13 +122,32 @@ def _slots_for_event_text(text: str) -> set[int]:
     return set(_slots_for_interval(min(minutes), max(minutes)))
 
 
+_JSON_CACHE: dict[tuple[str, int, int], object] = {}
+
+
 def _load_json(path: Path) -> dict | None:
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        resolved = path.resolve()
+        st = resolved.stat()
+        sig = (str(resolved), st.st_mtime_ns, st.st_size)
+    except OSError:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+    cached = _JSON_CACHE.get(sig)
+    if cached is not None:
+        return copy.deepcopy(cached)
+    try:
+        data = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+    if len(_JSON_CACHE) > 64:
+        _JSON_CACHE.clear()
+    _JSON_CACHE[sig] = data
+    return copy.deepcopy(data)
 
 
 def load_sae_corrections(config_dir: Path) -> tuple[dict[str, set[date]], dict[str, set[date]]]:

@@ -89,13 +89,111 @@ def add_semester_spread_penalties(
     return penalties
 
 
+def _day_slot_occupancy(
+    model: cp_model.CpModel,
+    sids_with_dur: list[tuple[str, int]],
+    day_base: int,
+    slot_bools: dict[tuple[str, int], cp_model.IntVar | int],
+    prefix: str,
+    *,
+    min_holes_needed: int = 1,
+) -> tuple[list[cp_model.IntVar | int | None], cp_model.IntVar] | None:
+    """Retourne `(occ[0..SLOTS_PER_DAY-1], present_const)` depuis `slot_bools`,
+    ou `None` si aucun trou >= `min_holes_needed` n'est atteignable ce jour."""
+    occupants: list[list[cp_model.IntVar | int]] = [[] for _ in range(SLOTS_PER_DAY)]
+    day_end = day_base + SLOTS_PER_DAY
+    has_any = False
+    for sid, dur in sids_with_dur:
+        t0_min = max(0, day_base - dur + 1)
+        for t0 in range(t0_min, day_end):
+            ind = slot_bools.get((sid, t0))
+            if ind is None:
+                continue
+            lo = max(day_base, t0) - day_base
+            hi = min(day_end, t0 + dur) - day_base
+            for k in range(lo, hi):
+                occupants[k].append(ind)
+                has_any = True
+    if not has_any:
+        return None
+    non_empty = [k for k, q in enumerate(occupants) if q]
+    if len(non_empty) < 2 + min_holes_needed:
+        return None
+    k_lo, k_hi = non_empty[0], non_empty[-1]
+    potential_holes = sum(
+        1 for k in range(k_lo + 1, k_hi)
+        if not any(isinstance(x, int) and x == 1 for x in occupants[k])
+    )
+    if potential_holes < min_holes_needed:
+        return None
+    present_const = model.new_constant(1)
+    occ: list[cp_model.IntVar | int | None] = []
+    for k, qui in enumerate(occupants):
+        if not qui:
+            occ.append(None)
+        elif any(isinstance(x, int) and x == 1 for x in qui):
+            occ.append(present_const)
+        elif len(qui) == 1:
+            occ.append(qui[0])
+        else:
+            o = model.new_bool_var(f"{prefix}_{k}")
+            model.add(o == cp_model.LinearExpr.sum(qui))
+            occ.append(o)
+    return occ, present_const
+
+
+def _gap_terms_from_occ(
+    model: cp_model.CpModel,
+    occ: list[cp_model.IntVar | int | None],
+    present_const: cp_model.IntVar,
+    prefix: str,
+) -> list[cp_model.IntVar]:
+    """Variables `trou` (0/1) pour chaque créneau potentiellement creux du jour."""
+    avant: list[cp_model.IntVar | None] = [None] * SLOTS_PER_DAY
+    apres: list[cp_model.IntVar | None] = [None] * SLOTS_PER_DAY
+
+    def _or(a: cp_model.IntVar | None, b: cp_model.IntVar | None, nom: str) -> cp_model.IntVar | None:
+        if a is None:
+            return b
+        if b is None:
+            return a
+        if a is present_const:
+            return a
+        if b is present_const:
+            return b
+        c = model.new_bool_var(nom)
+        model.add_max_equality(c, [a, b])
+        return c
+
+    cumul: cp_model.IntVar | None = None
+    for k in range(SLOTS_PER_DAY):
+        avant[k] = cumul
+        cumul = _or(cumul, occ[k], f"{prefix}_av_{k}")
+    cumul = None
+    for k in reversed(range(SLOTS_PER_DAY)):
+        apres[k] = cumul
+        cumul = _or(cumul, occ[k], f"{prefix}_ap_{k}")
+    trous: list[cp_model.IntVar] = []
+    for k in range(1, SLOTS_PER_DAY - 1):
+        if avant[k] is None or apres[k] is None or occ[k] is present_const:
+            continue
+        trou = model.new_bool_var(f"{prefix}_trou_{k}")
+        occupe = occ[k] if occ[k] is not None else 0
+        model.add(trou >= avant[k] + apres[k] - 1 - occupe)
+        trous.append(trou)
+    return trous
+
+
 def add_intra_day_gap_penalties(
     model: cp_model.CpModel,
     session_starts: dict[str, cp_model.IntVar],
     group_sessions: dict[str, list[str]],
     weeks: int,
     gap_weight: int,
-) -> list[cp_model.IntVar]:
+    *,
+    slot_bools: dict[tuple[str, int], cp_model.IntVar | int] | None = None,
+    durations: dict[str, int] | None = None,
+) -> list[cp_model.LinearExprT]:
     """
     Pénalise les trous dans une journée : span - count pour chaque groupe/semaine/jour.
     Retourne les variables de pénalité pondérées.
@@ -104,7 +202,28 @@ def add_intra_day_gap_penalties(
         return []
 
     slots_per_week = DAYS_PER_WEEK * SLOTS_PER_DAY
-    weighted_penalties: list[cp_model.IntVar] = []
+    if slot_bools is not None:
+        weighted_penalties: list[cp_model.LinearExprT] = []
+        jours = weeks * DAYS_PER_WEEK
+        for group_id, session_ids in group_sessions.items():
+            if len(session_ids) < 2:
+                continue
+            sids_dur = [(sid, max(1, (durations or {}).get(sid, 1))) for sid in session_ids]
+            safe_gid = group_id.replace(":", "_").replace("-", "_")
+            for j in range(jours):
+                day_base = j * SLOTS_PER_DAY
+                res_occ = _day_slot_occupancy(
+                    model, sids_dur, day_base, slot_bools, f"gocc_{safe_gid}_{j}",
+                    min_holes_needed=1,
+                )
+                if res_occ is None:
+                    continue
+                occ, pconst = res_occ
+                for trou in _gap_terms_from_occ(model, occ, pconst, f"gap_{safe_gid}_{j}"):
+                    weighted_penalties.append(trou * gap_weight)
+        return weighted_penalties
+
+    weighted_penalties = []
 
     for group_id, session_ids in group_sessions.items():
         if len(session_ids) < 2:
@@ -325,6 +444,7 @@ def add_teacher_monthly_clustering_penalties(
     weight: int,
     *,
     week_vars: dict[str, cp_model.IntVar] | None = None,
+    week_indicator_fn=None,
 ) -> list[cp_model.LinearExprT]:
     """
     Regroupe les interventions d'un enseignant sur peu de semaines par mois
@@ -396,41 +516,64 @@ def add_teacher_monthly_clustering_penalties(
             if len(month_weeks) <= max_weeks:
                 continue
             tag = f"{teacher_code}_{year}{month:02d}"
-            used_vars: list[cp_model.IntVar] = []
+            used_items: list[tuple[int, cp_model.IntVar]] = []
             for rel in month_weeks:
-                used = model.new_bool_var(f"clused_{tag}_w{rel}")
                 # `used` est seulement borné PAR LE BAS (used >= chaque
                 # indicateur) : l'objectif le minimise, il vaut donc 0 dès
                 # qu'aucune séance n'est dans la semaine. Pas besoin de la
                 # réification complète, deux fois plus coûteuse.
+                active_inds = []
+                forced = False
                 for session in teacher_sessions:
-                    in_week = model.new_bool_var(f"clin_{tag}_{session.id}_w{rel}")
-                    model.add(week_var(session.id) == rel).only_enforce_if(in_week)
-                    model.add(week_var(session.id) != rel).only_enforce_if(in_week.Not())
-                    model.add(used >= in_week)
-                used_vars.append(used)
+                    if week_indicator_fn is not None:
+                        in_week = week_indicator_fn(session.id, rel)
+                        if in_week is None:
+                            continue
+                        if isinstance(in_week, int):
+                            if in_week:
+                                forced = True
+                            continue
+                        active_inds.append(in_week)
+                    else:
+                        in_week = model.new_bool_var(f"clin_{tag}_{session.id}_w{rel}")
+                        model.add(week_var(session.id) == rel).only_enforce_if(in_week)
+                        model.add(week_var(session.id) != rel).only_enforce_if(in_week.Not())
+                        active_inds.append(in_week)
+                if not active_inds and not forced:
+                    continue
+                if forced:
+                    used = model.new_constant(1)
+                elif len(active_inds) == 1:
+                    used = active_inds[0]
+                else:
+                    used = model.new_bool_var(f"clused_{tag}_w{rel}")
+                    for ind in active_inds:
+                        model.add(used >= ind)
+                used_items.append((rel, used))
 
-            count = model.new_int_var(0, len(used_vars), f"clcount_{tag}")
-            model.add(count == sum(used_vars))
-            excess = model.new_int_var(0, len(used_vars), f"clexcess_{tag}")
-            model.add(excess >= count - max_weeks)
-            weighted = model.new_int_var(0, len(used_vars) * weight, f"clpen_{tag}")
-            model.add(weighted == excess * weight)
-            penalties.append(weighted)
+            if not used_items:
+                continue
+            used_vars = [u for _, u in used_items]
+            if len(used_vars) > max_weeks:
+                count = model.new_int_var(0, len(used_vars), f"clcount_{tag}")
+                model.add(count == cp_model.LinearExpr.sum(used_vars))
+                excess = model.new_int_var(0, len(used_vars) - max_weeks, f"clexcess_{tag}")
+                model.add(excess >= count - max_weeks)
+                penalties.append(excess * weight)
 
             # Terme "semaines successives" : écart entre la 1ère et la dernière
             # semaine utilisée du mois, au-delà de max_weeks-1. Pondéré plus
             # légèrement — c'est la nuance, pas la demande principale.
-            first = model.new_int_var(min(month_weeks), max(month_weeks), f"clfirst_{tag}")
-            last = model.new_int_var(min(month_weeks), max(month_weeks), f"cllast_{tag}")
-            for rel, used in zip(month_weeks, used_vars):
-                model.add(first <= rel).only_enforce_if(used)
-                model.add(last >= rel).only_enforce_if(used)
-            span_excess = model.new_int_var(0, len(month_weeks), f"clspan_{tag}")
-            model.add(span_excess >= last - first - (max_weeks - 1))
-            span_weighted = model.new_int_var(0, len(month_weeks) * weight, f"clspanpen_{tag}")
-            model.add(span_weighted == span_excess * max(1, weight // 4))
-            penalties.append(span_weighted)
+            rels = [r for r, _ in used_items]
+            if len(rels) > 1 and (max(rels) - min(rels)) > max_weeks - 1:
+                first = model.new_int_var(min(rels), max(rels), f"clfirst_{tag}")
+                last = model.new_int_var(min(rels), max(rels), f"cllast_{tag}")
+                for rel, used in used_items:
+                    model.add(first <= rel).only_enforce_if(used)
+                    model.add(last >= rel).only_enforce_if(used)
+                span_excess = model.new_int_var(0, max(rels) - min(rels), f"clspan_{tag}")
+                model.add(span_excess >= last - first - (max_weeks - 1))
+                penalties.append(span_excess * max(1, weight // 4))
 
     return penalties
 
@@ -475,12 +618,9 @@ def add_course_teacher_order_penalties(
             lhs = cp_model.LinearExpr.sum([session_starts[i] for i in ids_a]) * len(ids_b)
             rhs = cp_model.LinearExpr.sum([session_starts[i] for i in ids_b]) * len(ids_a)
             safe = f"{rule.course_code}_{earlier}_{later}".replace("-", "_")
-            ok = model.new_bool_var(f"tord_ok_{safe}")
-            model.add(lhs < rhs).only_enforce_if(ok)
-            pen = model.new_int_var(0, rule.weight, f"tord_pen_{safe}")
-            model.add(pen == 0).only_enforce_if(ok)
-            model.add(pen == rule.weight).only_enforce_if(ok.Not())
-            penalties.append(pen)
+            vio = model.new_bool_var(f"tord_vio_{safe}")
+            model.add(lhs < rhs).only_enforce_if(vio.Not())
+            penalties.append(vio * rule.weight)
 
     return penalties
 
@@ -519,6 +659,7 @@ def add_projet_modules_penalties(
     *,
     week_vars: dict[str, cp_model.IntVar] | None = None,
     weeks: int = 0,
+    week_indicator_fn=None,
 ) -> list[cp_model.LinearExprT]:
     """
     Projets de modules (cf. `ProjetModules`), deux effets SOUPLES.
@@ -542,12 +683,9 @@ def add_projet_modules_penalties(
             lhs = cp_model.LinearExpr.sum([position_vars[s.id] for s in avant]) * len(apres)
             rhs = cp_model.LinearExpr.sum([position_vars[s.id] for s in apres]) * len(avant)
             etiquette = f"{projet.id or projet.nom}_{rang}".replace("-", "_").replace(" ", "_")
-            ok = model.new_bool_var(f"proj_ord_ok_{etiquette}")
-            model.add(lhs < rhs).only_enforce_if(ok)
-            pen = model.new_int_var(0, projet.ordre_weight, f"proj_ord_pen_{etiquette}")
-            model.add(pen == 0).only_enforce_if(ok)
-            model.add(pen == projet.ordre_weight).only_enforce_if(ok.Not())
-            penalties.append(pen)
+            vio = model.new_bool_var(f"proj_ord_vio_{etiquette}")
+            model.add(lhs < rhs).only_enforce_if(vio.Not())
+            penalties.append(vio * projet.ordre_weight)
 
         if not projet.jours_par_semaine or not week_vars or weeks <= 0:
             continue
@@ -564,15 +702,36 @@ def add_projet_modules_penalties(
                 if sum(s.duration_slots for s in siens) <= plafond:
                     continue
                 for semaine in range(weeks):
-                    termes = []
+                    ind_vars = []
+                    ind_coeffs = []
+                    const_slots = 0
+                    max_slots = 0
                     for s in siens:
-                        dans = model.new_bool_var(f"proj_in_{projet.id}_{s.id}_{semaine}".replace("-", "_"))
-                        model.add(week_vars[s.id] == semaine).only_enforce_if(dans)
-                        model.add(week_vars[s.id] != semaine).only_enforce_if(dans.Not())
-                        termes.append(dans * s.duration_slots)
-                    total = sum(termes)
-                    exces = model.new_int_var(0, sum(s.duration_slots for s in siens), f"proj_exc_{projet.id}_{parcours}_{groupe}_{semaine}".replace("-", "_"))
-                    model.add(exces >= total - plafond)
+                        dur = max(1, s.duration_slots)
+                        if week_indicator_fn is not None:
+                            dans = week_indicator_fn(s.id, semaine)
+                            if dans is None:
+                                continue
+                            if isinstance(dans, int):
+                                if dans:
+                                    const_slots += dur
+                                    max_slots += dur
+                                continue
+                            ind_vars.append(dans)
+                            ind_coeffs.append(dur)
+                            max_slots += dur
+                        else:
+                            dans = model.new_bool_var(f"proj_in_{projet.id}_{s.id}_{semaine}".replace("-", "_"))
+                            model.add(week_vars[s.id] == semaine).only_enforce_if(dans)
+                            model.add(week_vars[s.id] != semaine).only_enforce_if(dans.Not())
+                            ind_vars.append(dans)
+                            ind_coeffs.append(dur)
+                            max_slots += dur
+                    if max_slots <= plafond:
+                        continue
+                    total_expr = cp_model.LinearExpr.weighted_sum(ind_vars, ind_coeffs) + const_slots
+                    exces = model.new_int_var(0, max_slots - plafond, f"proj_exc_{projet.id}_{parcours}_{groupe}_{semaine}".replace("-", "_"))
+                    model.add(exces >= total_expr - plafond)
                     penalties.append(exces * projet.volume_weight)
     return penalties
 
@@ -788,6 +947,8 @@ def add_journee_a_une_seance_penalties(
     weeks: int,
     weight: int,
     enseignants: set[str] | None = None,
+    *,
+    slot_bools: dict[tuple[str, int], cp_model.IntVar | int] | None = None,
 ) -> list[cp_model.LinearExpr]:
     """
     Pénalise chaque journée où un enseignant ne vient que pour un seul
@@ -820,6 +981,70 @@ def add_journee_a_une_seance_penalties(
         return []
 
     jours = weeks * DAYS_PER_WEEK
+    if slot_bools is not None:
+        penalites: list[cp_model.LinearExpr] = []
+        for code in sorted(concernes):
+            liste = concernes[code]
+            for j in range(jours):
+                base = j * SLOTS_PER_DAY
+                end = base + SLOTS_PER_DAY
+                v_list = []
+                c_list = []
+                const_slots = 0
+                has_dur1 = False
+                max_slots = 0
+                for s in liste:
+                    dur = max(1, s.duration_slots)
+                    s_vars = []
+                    s_const = False
+                    for t0 in range(base, end):
+                        ind = slot_bools.get((s.id, t0))
+                        if ind is None:
+                            continue
+                        if isinstance(ind, int):
+                            if ind:
+                                s_const = True
+                        else:
+                            s_vars.append(ind)
+                    if s_const:
+                        const_slots += dur
+                        max_slots += dur
+                    elif s_vars:
+                        if dur == 1:
+                            has_dur1 = True
+                        max_slots += dur
+                        for bv in s_vars:
+                            v_list.append(bv)
+                            c_list.append(dur)
+                if const_slots >= 2 or max_slots == 0:
+                    continue
+                if const_slots == 0 and not has_dur1:
+                    continue  # impossible d'obtenir exactement 1 créneau ce jour-là
+                if not v_list:
+                    if const_slots == 1:
+                        penalites.append(model.new_int_var(weight, weight, f"seule_{code}_{j}"))
+                    continue
+                cren_lin = cp_model.LinearExpr.weighted_sum(v_list, c_list)
+                if const_slots == 1:
+                    # 1 créneau déjà posé : pas "seule" si au moins 1 autre arrive.
+                    # Linéaire sans `only_enforce_if` : cren_lin >= 1 - absent et cren_lin <= max_lin * (1 - absent)
+                    seule = model.new_bool_var(f"seule_{code}_{j}")
+                    max_lin = max_slots - 1
+                    model.add(cren_lin + seule >= 1)
+                    model.add(cren_lin <= max_lin * (1 - seule))
+                    penalites.append(seule * weight)
+                    continue
+                absent = model.new_bool_var(f"absent_{code}_{j}")
+                plusieurs = model.new_bool_var(f"plusieurs_{code}_{j}")
+                seule = model.new_bool_var(f"seule_{code}_{j}")
+                model.add_exactly_one([absent, plusieurs, seule])
+                m_up = min(SLOTS_PER_DAY, max_slots)
+                model.add(cren_lin >= 2 * plusieurs + seule)
+                model.add(cren_lin <= m_up * (1 - absent))
+                model.add(cren_lin <= 1 + (m_up - 1) * plusieurs)
+                penalites.append(seule * weight)
+        return penalites
+
     # Le jour de chaque séance, une fois pour tous ses enseignants.
     ce_jour: dict[str, list[cp_model.IntVar]] = {}
     for liste in concernes.values():
@@ -834,7 +1059,7 @@ def add_journee_a_une_seance_penalties(
                 model.add(debut < (j + 1) * SLOTS_PER_DAY).only_enforce_if(drapeau)
             ce_jour[s.id] = drapeaux
 
-    penalites: list[cp_model.LinearExpr] = []
+    penalites = []
     for code in sorted(concernes):
         liste = concernes[code]
         for j in range(jours):
@@ -857,6 +1082,8 @@ def add_journee_etiree_penalties(
     weight: int,
     enseignants: set[str] | None = None,
     exclus: set[str] | None = None,
+    *,
+    slot_bools: dict[tuple[str, int], cp_model.IntVar | int] | None = None,
 ) -> list[cp_model.LinearExpr]:
     """
     Pénalise les grands trous dans la journée d'un enseignant : chaque
@@ -887,6 +1114,32 @@ def add_journee_etiree_penalties(
         return []
 
     jours = weeks * DAYS_PER_WEEK
+    maxi = SLOTS_PER_DAY - 3  # le plus grand surplus : deux cours aux deux bouts
+    if maxi <= 0:
+        return []
+
+    if slot_bools is not None:
+        penalites: list[cp_model.LinearExpr] = []
+        for code in sorted(concernes):
+            liste = concernes[code]
+            sids_dur = [(s.id, max(1, s.duration_slots)) for s in liste]
+            for j in range(jours):
+                day_base = j * SLOTS_PER_DAY
+                res_occ = _day_slot_occupancy(
+                    model, sids_dur, day_base, slot_bools, f"etocc_{code}_{j}",
+                    min_holes_needed=2,
+                )
+                if res_occ is None:
+                    continue
+                occ, pconst = res_occ
+                trous = _gap_terms_from_occ(model, occ, pconst, f"et_{code}_{j}")
+                if len(trous) <= 1:
+                    continue
+                surplus = model.new_int_var(0, min(maxi, len(trous) - 1), f"etsurplus_{code}_{j}")
+                model.add(surplus >= cp_model.LinearExpr.sum(trous) - 1)
+                penalites.append(surplus * weight)
+        return penalites
+
     # Le jour de chaque séance, une fois pour tous ses enseignants.
     ce_jour: dict[str, list[cp_model.IntVar]] = {}
     for liste in concernes.values():
@@ -901,10 +1154,7 @@ def add_journee_etiree_penalties(
                 model.add(debut < (j + 1) * SLOTS_PER_DAY).only_enforce_if(drapeau)
             ce_jour[s.id] = drapeaux
 
-    maxi = SLOTS_PER_DAY - 3  # le plus grand surplus : deux cours aux deux bouts
-    if maxi <= 0:
-        return []
-    penalites: list[cp_model.LinearExpr] = []
+    penalites = []
     for code in sorted(concernes):
         liste = concernes[code]
         for j in range(jours):
