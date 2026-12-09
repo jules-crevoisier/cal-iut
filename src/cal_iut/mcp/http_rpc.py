@@ -144,6 +144,23 @@ _TOOLS = [
         },
     },
     {
+        "name": "reglages_api",
+        "description": (
+            "Admin. Lit (GET) ou modifie (PUT/POST/DELETE, confirm=true) les réglages comme l'interface : "
+            "/reglages/..., /generations/{sae|annulations|regles|periode|plafonds|preferences|"
+            "journee-etudiants|cours-hors-maquette|verification}/{groupe}/... Mêmes routes, mêmes contrôles. "
+            "Commencer par un GET pour voir le format."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "methode": {"type": "string"}, "chemin": {"type": "string"},
+                "corps": {"type": "object"}, "confirm": {"type": "boolean"},
+            },
+            "required": ["methode", "chemin"],
+        },
+    },
+    {
         "name": "apply",
         "description": (
             "Appliquer un plan déjà montré (confirm=true). "
@@ -230,6 +247,12 @@ def _appeler(nom: str, arguments: dict[str, Any]) -> object:
         )
     if nom == "worker_revoquer":
         return tools_admin.worker_revoquer(str(arguments.get("worker_id") or ""), bool(arguments.get("confirm", False)))
+    if nom == "reglages_api":
+        return tools_admin.reglages_api(
+            str(arguments.get("methode") or ""), str(arguments.get("chemin") or ""),
+            arguments.get("corps") if isinstance(arguments.get("corps"), dict) else None,
+            bool(arguments.get("confirm", False)),
+        )
     raise KeyError(nom)
 
 
@@ -244,6 +267,7 @@ async def handle_mcp_post(request: Request) -> Response:
     schema = request.headers.get("x-forwarded-proto") or request.url.scheme
     hote = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
     _URL_SITE.set(f"{schema}://{hote}")
+    tools_admin.AUTORISATION.set(request.headers.get("Authorization"))
     method = str(body.get("method") or "")
     req_id = body.get("id")
     params = body.get("params") if isinstance(body.get("params"), dict) else {}

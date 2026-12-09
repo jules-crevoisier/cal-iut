@@ -246,3 +246,14 @@ docker build -t cal-iut-worker -f deploy/worker/Dockerfile https://github.com/ju
 Le jeton `calw_…` n'est montré qu'une fois, ne sert qu'aux routes `/travaux/worker/*` et se révoque (`worker_revoquer`).
 Les données des enseignants ne sont pas dans l'image : l'ouvrier les télécharge pendant qu'une demande lui est
 confiée. Sans signe de vie pendant 10 minutes, la demande retourne dans la file.
+
+**Régler les paramètres.** L'outil `reglages_api` (administrateur) lit (GET) et modifie (PUT, POST, DELETE avec
+`confirm=true`) les mêmes réglages que l'interface : `/reglages/…` et `/generations/{sae, annulations, regles, periode,
+plafonds, preferences, journee-etudiants, cours-hors-maquette, verification}/{groupe}`. Liste blanche de chemins, les
+routes de l'application font les mêmes contrôles qu'à l'écran avec les droits du compte (la clé est rejouée), aucun champ
+« mail » n'est renvoyé. Commencer par un GET pour voir le format.
+
+**Ouvrier sur GitHub Actions.** `.github/workflows/calcul-ouvrier.yml` (désactivé par défaut) prend une demande toutes
+les 15 minutes. Pour l'activer : créer un ouvrier « GitHub Actions » (`worker_creer`), poser les secrets
+`CAL_IUT_URL` et `CAL_IUT_WORKER_TOKEN`, puis la variable de dépôt `CAL_IUT_OUVRIER_ACTIF=true`. Le dépôt étant public,
+les journaux du job le sont aussi : la sortie du calcul y est volontairement muette.

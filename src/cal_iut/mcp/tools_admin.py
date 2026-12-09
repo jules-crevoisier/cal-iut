@@ -263,3 +263,71 @@ def worker_revoquer(worker_id: str, confirm: bool = False) -> dict[str, Any]:
         return {"ok": False, "error": "Ouvrier introuvable."}
     _journaliser("worker_revoquer", {"worker": worker_id})
     return {"ok": True}
+
+
+# ── Réglages : l'API d'administration de l'interface, en liste blanche ─
+
+import re  # noqa: E402
+from contextvars import ContextVar  # noqa: E402
+
+# L'en-tête Authorization de la requête MCP en cours : l'appel interne le
+# rejoue tel quel, donc avec les droits exacts du compte (rôle admin exigé par
+# les routes elles-mêmes), jamais avec ceux du serveur.
+AUTORISATION: ContextVar[str | None] = ContextVar("mcp_autorisation", default=None)
+
+_CHEMINS_AUTORISES = re.compile(
+    r"^/(reglages(/[A-Za-z0-9_.\-]+)*"
+    r"|generations/(sae|annulations|regles|periode|plafonds|preferences|journee-etudiants|cours-hors-maquette|verification)(/[A-Za-z0-9_.\-]+)*"
+    r")$"
+)
+_TAILLE_MAX = 60_000
+
+
+def _sans_mails(valeur: Any) -> Any:
+    if isinstance(valeur, dict):
+        return {k: _sans_mails(v) for k, v in valeur.items() if "mail" not in str(k).lower()}
+    if isinstance(valeur, list):
+        return [_sans_mails(v) for v in valeur]
+    return valeur
+
+
+def reglages_api(methode: str, chemin: str, corps: dict[str, Any] | None = None, confirm: bool = False) -> dict[str, Any]:
+    """Lit ou modifie les réglages de l'application, comme l'écran « Nouveau
+    semestre » et Référence → Réglages (mêmes routes, mêmes contrôles, mêmes
+    droits). Liste blanche de chemins : réglages, SAE, annulations, règles,
+    période, plafonds, préférences, journée des étudiants, cours hors maquette.
+    GET libre ; PUT/POST/DELETE demandent confirm=true. Jamais d'e-mail renvoyé."""
+    refus = _refus_si_pas_admin()
+    if refus:
+        return refus
+    methode = (methode or "").upper()
+    if methode not in ("GET", "PUT", "POST", "DELETE"):
+        return {"ok": False, "error": "Méthode refusée (GET, PUT, POST, DELETE)."}
+    if not _CHEMINS_AUTORISES.match(chemin or "") or ".." in chemin:
+        return {"ok": False, "error": "Chemin hors de la liste des réglages accessibles par le MCP."}
+    if methode != "GET" and not confirm:
+        return {
+            "ok": False,
+            "error": "Modification non confirmée : montrer à la personne ce qui va changer, puis confirm=true.",
+            "demande": {"methode": methode, "chemin": chemin, "corps": corps},
+        }
+    entete = AUTORISATION.get()
+    if not entete:
+        return {"ok": False, "error": "Appel interne impossible sans en-tête d'authentification."}
+    from fastapi.testclient import TestClient
+
+    from cal_iut.api.main import app
+
+    with TestClient(app) as client:
+        reponse = client.request(methode, chemin, json=corps if methode != "GET" else None, headers={"Authorization": entete})
+    try:
+        donnees: Any = _sans_mails(reponse.json())
+    except ValueError:
+        donnees = reponse.text[:500]
+    if methode != "GET" and reponse.status_code < 400:
+        _journaliser("reglages_api", {"methode": methode, "chemin": chemin})
+    texte_taille = len(str(donnees))
+    if texte_taille > _TAILLE_MAX:
+        return {"ok": reponse.status_code < 400, "status": reponse.status_code, "tronque": True,
+                "apercu": str(donnees)[:_TAILLE_MAX]}
+    return {"ok": reponse.status_code < 400, "status": reponse.status_code, "reponse": donnees}
