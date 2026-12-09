@@ -284,6 +284,7 @@ def _purger_si_session_disparue(
     state: Any,
     a_retirer: list[dict[str, Any]],
     bilan: BilanDrainage,
+    entrees: dict[str, Any] | None = None,
 ) -> bool:
     """Purge un job dont la SÉANCE n'existe plus DU TOUT dans la maquette
     (`state.sessions_by_id`) — jamais un job simplement sans PLACEMENT
@@ -321,6 +322,19 @@ def _purger_si_session_disparue(
     """
     if not state.sessions_by_id:
         return False
+    # Job d'avant la PR 299 : la séance multi-groupes est désormais portée par
+    # une entrée par TP (`<id>@TP A`…). L'identifiant nu ne correspondra plus
+    # jamais ; ses évènements par TP ont leurs propres jobs. Le groupe commun
+    # n'a jamais existé côté Celcat : rien n'y a été saisi pour ce job.
+    if (
+        entrees
+        and session_id not in entrees
+        and any(k.startswith(session_id + SEPARATEUR_GROUPE) for k in entrees)
+    ):
+        _bloquer(session_id, SANS_PLACEMENT)
+        a_retirer.append(job)
+        bilan.purges.append((session_id, SANS_PLACEMENT))
+        return True
     # Une séance multi-groupes porte son groupe en suffixe (`<id>@TP A`).
     if session_id.split(SEPARATEUR_GROUPE, 1)[0] in state.sessions_by_id:
         return False
@@ -1074,7 +1088,9 @@ def _consommer_file(
             # jamais toute seule — la retenter à chaque passage n'apprend
             # rien (signalement du 28/09/2026, 40 jobs de ce genre). Le
             # garde-fou de l'état vide (07/09/2026) vit DANS cette fonction.
-            if _purger_si_session_disparue(job, sid_job, state, a_retirer, bilan):
+            if _purger_si_session_disparue(
+                job, sid_job, state, a_retirer, bilan, entrees
+            ):
                 continue
             # Le job restera en file sans jamais pouvoir être traité : le
             # nommer est le minimum, sans quoi il tourne indéfiniment en
@@ -1209,7 +1225,9 @@ def _consommer_file(
         entree = entrees.get(sid)
         eid = job.get("event_id")
         if entree is None or eid in (None, ""):
-            if entree is None and _purger_si_session_disparue(job, sid, state, a_retirer, bilan):
+            if entree is None and _purger_si_session_disparue(
+                job, sid, state, a_retirer, bilan, entrees
+            ):
                 continue
             motif_i = (
                 SANS_PLACEMENT if entree is None else "aucun event_id dans le job"
