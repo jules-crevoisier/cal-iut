@@ -221,3 +221,28 @@ Repères : `day` 0 = lundi … 4 = vendredi ; `slot` 0 = 8h, 1 = 9h30, 2 = 11h, 
   rafale de 150, en mode `enforce`). `/mcp` n'est jamais compressé en gzip.
 - **Code :** `src/cal_iut/mcp/` (`auth.py` authentification, `tools.py` outils, `http_rpc.py` JSON-RPC,
   `server.py` transport officiel, `journal.py` journal).
+
+
+---
+
+## 10. Générer depuis Claude : ouvriers de calcul
+
+Le serveur de production n'a que deux cœurs : il ne calcule pas les semestres. Une génération demandée par
+le MCP (`generation_lancer`) entre dans une **file** ; un **ouvrier** (un poste avec l'image Docker) la prend,
+calcule avec tous ses cœurs et dépose un **brouillon** à relire. Rien n'entre en service, rien ne part vers Celcat.
+
+Outils réservés aux comptes **administrateur** : `generation_etat`, `generation_verifier`, `generation_lancer`,
+`generation_annuler`, `travaux_etat`, `travaux_annuler`, `brouillons_lister`, `brouillon_publier`,
+`worker_creer`, `worker_revoquer`. Tout ce qui change quelque chose demande `confirm=true` ; la publication
+demande en plus la phrase exacte `PUBLIER <numéro>`. Aucun outil ne renvoie de nom ni d'e-mail d'enseignant.
+
+**Créer un ouvrier** : demander à Claude « crée un ouvrier de calcul » (`worker_creer`). Il rend une commande à
+lancer sur le poste (Docker requis) :
+
+```
+docker build -t cal-iut-worker -f deploy/worker/Dockerfile https://github.com/jules-crevoisier/cal-iut.git#main && docker run -d --name cal-iut-worker --restart unless-stopped -e CAL_IUT_URL=https://cal-iut-mmi.srko.fr -e CAL_IUT_WORKER_TOKEN=calw_... cal-iut-worker
+```
+
+Le jeton `calw_…` n'est montré qu'une fois, ne sert qu'aux routes `/travaux/worker/*` et se révoque (`worker_revoquer`).
+Les données des enseignants ne sont pas dans l'image : l'ouvrier les télécharge pendant qu'une demande lui est
+confiée. Sans signe de vie pendant 10 minutes, la demande retourne dans la file.
