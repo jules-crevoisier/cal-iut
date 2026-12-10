@@ -116,11 +116,24 @@ def test_should_accept_mcp_when_bearer_matches_configured_token(monkeypatch):
     assert reponse.status_code == 200
 
 
-def test_should_serve_public_install_page_without_secret():
+def test_should_serve_public_install_page_without_secret_and_in_https():
     client = TestClient(app)
-    reponse = client.get("/installer-mcp", headers={"x-forwarded-proto": "https", "x-forwarded-host": "exemple.test"})
+    reponse = client.get("/installer-mcp", headers={"host": "exemple.test"})
     assert reponse.status_code == 200
+    # https même si le proxy transmet le schéma http à l'application.
     assert "https://exemple.test/mcp" in reponse.text
+    assert "http://exemple.test" not in reponse.text
     assert "claude mcp add --transport http" in reponse.text
-    assert "caliut_" in reponse.text  # seulement le préfixe expliqué, jamais une clé
     assert "Bearer <CLÉ>" in reponse.text
+    assert "JAMAIS par cette conversation" in reponse.text
+    assert "Ne demande pas la clé" in reponse.text
+
+
+def test_should_keep_http_only_for_local_machines(monkeypatch):
+    from cal_iut.mcp.installation import adresse_publique
+
+    monkeypatch.delenv("CAL_IUT_PUBLIC_URL", raising=False)
+    assert adresse_publique("localhost:8000") == "http://localhost:8000"
+    assert adresse_publique("cal-iut-mmi.srko.fr") == "https://cal-iut-mmi.srko.fr"
+    monkeypatch.setenv("CAL_IUT_PUBLIC_URL", "https://public.test/")
+    assert adresse_publique("interne:8000") == "https://public.test"
