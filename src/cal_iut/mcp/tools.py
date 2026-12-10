@@ -102,17 +102,38 @@ def apply(
     from cal_iut.api.verrou import verrou_planning
 
     force_utilise = False
+    appliques: list[dict[str, Any]] = []
+    erreur: dict[str, Any] | None = None
     try:
         # Tout le lot sous le verrou d'écriture du planning (P1-4) : aucune
         # écriture d'un autre utilisateur ne s'intercale entre deux items.
         # Chaque route appelée le reprend (verrou réentrant).
         with verrou_planning:
             for item in items:
+                # Chaque item est réévalué juste avant d'être exécuté, à l'état
+                # courant du planning : le statut et `forceable` envoyés par le
+                # client ne sont jamais crus sur parole.
+                reevalue = _evaluer_item(dict(item))
+                if reevalue.get("status") == "blocked":
+                    erreur = {
+                        "ok": False, "forced": force_utilise,
+                        "error": "Item bloqué à l'application : relancer plan.",
+                        "item": _journal_op(item), "appliques": len(appliques),
+                    }
+                    break
+                # `force` reste la demande du client, mais seulement si la
+                # réévaluation confirme que l'item est forçable.
+                item["forceable"] = bool(reevalue.get("forceable"))
+                item["status"] = reevalue.get("status")
                 if _veut_force(item):
                     force_utilise = True
                 _executer_item(item)
+                appliques.append(item)
     except HTTPException as exc:
-        return {"ok": False, "forced": False, "error": _fmt_http(exc)}
+        erreur = {
+            "ok": False, "forced": False, "error": _fmt_http(exc),
+            "appliques": len(appliques),
+        }
     finally:
         # Appels DIRECTS aux fonctions de route, hors HTTP protégé : le filet
         # du middleware ne les voit pas, et l'op `seance` sans déplacement ne
@@ -120,7 +141,15 @@ def apply(
         # échec au 3e item laisse les deux premiers appliqués.
         revision.incrementer("mcp_apply")
 
-    mcp_journal.append(_entree_journal(plan_id or _plan_id(items), force_utilise, items))
+    # Journal aussi après un échec partiel : les items déjà appliqués sont
+    # écrits dans le planning, ils doivent y figurer.
+    if appliques:
+        entree = _entree_journal(plan_id or _plan_id(items), force_utilise, appliques)
+        if erreur is not None:
+            entree["partiel"] = True
+        mcp_journal.append(entree)
+    if erreur is not None:
+        return erreur
     return {"ok": True, "forced": force_utilise}
 
 

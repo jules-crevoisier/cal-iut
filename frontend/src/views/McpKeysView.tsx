@@ -241,6 +241,16 @@ export function McpKeysView({ variante = "compte" }: { variante?: "compte" | "ap
                 </dd>
               </div>
               <div>
+                <dt>Faire installer par Claude — message à coller dans une conversation</dt>
+                <dd>
+                  <code>Installe le MCP cal-iut : {origine}/installer-mcp</code>
+                  <CopyButton
+                    text={`Installe le serveur MCP cal-iut en suivant ${origine}/installer-mcp . Ma clé : ${brutUneFois}`}
+                    idleLabel="Copier le message"
+                  />
+                </dd>
+              </div>
+              <div>
                 <dt>Claude Code, Cursor — bloc de configuration</dt>
                 <dd>
                   <code>{"{ \"mcpServers\": { \"cal-iut\": … } }"}</code>

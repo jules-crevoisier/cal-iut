@@ -174,6 +174,7 @@ def test_should_include_email_in_apply_journal_when_using_user_key(monkeypatch):
 
     captured: list[dict] = []
     monkeypatch.setattr(tools, "_executer_item", lambda _item: None)
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "ok"})
     monkeypatch.setattr(mcp_journal, "append", captured.append)
     jeton = set_mcp_principal(McpPrincipal(role="edit", via="user_key", email="prof@example.test", user_id=1))
     try:
@@ -194,6 +195,7 @@ def test_should_omit_email_in_apply_journal_when_using_env_token(monkeypatch):
 
     captured: list[dict] = []
     monkeypatch.setattr(tools, "_executer_item", lambda _item: None)
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "ok"})
     monkeypatch.setattr(mcp_journal, "append", captured.append)
     jeton = set_mcp_principal(McpPrincipal(role="edit", via="env"))
     try:
@@ -214,9 +216,33 @@ def test_should_allow_direct_apply_when_no_mcp_principal(monkeypatch):
 
     captured: list[dict] = []
     monkeypatch.setattr(tools, "_executer_item", lambda _item: None)
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "ok"})
     monkeypatch.setattr(mcp_journal, "append", captured.append)
     resultat = tools.apply(
         confirm=True,
         ops=[{"op": "unplace", "session_id": "s1", "status": "ok"}],
     )
     assert resultat["ok"] is True
+
+
+def test_should_serve_admin_tools_to_admin_key_only(monkeypatch, db_isole):
+    import json as _json
+
+    monkeypatch.delenv("CAL_IUT_MCP_TOKEN", raising=False)
+    client = TestClient(app)
+    creer_compte_actif_et_connecter(client, role="edit")
+    cle_edit = _creer_cle(client)["token"]
+    refuse = _json.loads(_call_tool(client, "travaux_etat", {}, cle_edit).json()["result"]["content"][0]["text"])
+    assert refuse["ok"] is False
+
+    client_admin = TestClient(app)
+    creer_compte_actif_et_connecter(client_admin, role="admin")
+    cle_admin = _creer_cle(client_admin)["token"]
+    ok = _json.loads(_call_tool(client_admin, "travaux_etat", {}, cle_admin).json()["result"]["content"][0]["text"])
+    assert ok["ok"] is True
+    # Les réglages passent par l'application avec la MÊME clé : droits identiques à l'écran.
+    reglages = _json.loads(
+        _call_tool(client_admin, "reglages_api", {"methode": "GET", "chemin": "/reglages/annees"}, cle_admin)
+        .json()["result"]["content"][0]["text"]
+    )
+    assert reglages["ok"] is True, reglages

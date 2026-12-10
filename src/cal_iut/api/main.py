@@ -372,7 +372,7 @@ app.add_middleware(
 _PROTECTED_PREFIXES = (
     "/admin", "/api", "/app-state", "/calendrier", "/celcat", "/controles", "/corrections", "/diff", "/exceptions", "/export",
     "/feedback", "/generations", "/brouillons", "/ics", "/ingest", "/legacy", "/mail", "/meta", "/notifications",
-    "/placements",
+    "/placements", "/travaux",
     "/auth/mcp-keys",
     "/reference", "/regen", "/reglages", "/rooms", "/sauvegardes", "/sessions", "/solve", "/taches", "/timetable", "/weeks", "/weights",
 )
@@ -389,6 +389,8 @@ _PUBLIC_PATHS = frozenset({
     "/auth/login", "/auth/logout", "/auth/status", "/health",
     "/auth/signup", "/auth/confirm-email", "/auth/forgot-password",
     "/auth/reset-password", "/auth/me",
+    # Page d'installation du MCP, lue par un assistant : aucun secret.
+    "/installer-mcp",
 })
 
 # Préfixes publics qui tombent DANS un préfixe protégé — l'exception doit
@@ -398,7 +400,9 @@ _PUBLIC_PATHS = frozenset({
 # `/relecture/<jeton>/` (04/12/2026) : le brouillon partagé avec les
 # enseignants. Le jeton tiré au hasard fait l'accès, vérifié par la route
 # (`api/relecture.py`), qui ne sert que la version publique du planning.
-_PUBLIC_PREFIXES = ("/mcp", "/mail/pixel/", "/relecture/")
+# `/travaux/worker/` : routes des ouvriers de calcul, qui présentent leur
+# propre jeton `calw_…` (vérifié par la route, `api/travaux_routes.py`).
+_PUBLIC_PREFIXES = ("/mcp", "/mail/pixel/", "/relecture/", "/travaux/worker/")
 
 # Seules routes qu'un lien personnel public (`?t=`, sans compte) peut lire —
 # exactement ce qu'appellent les vues publiques du frontend (`mode=prof|
@@ -7899,6 +7903,13 @@ from cal_iut.api.generations_routes import router as _router_generations
 
 app.include_router(_router_generations)
 
+# File de demandes de calcul et ouvriers (09/12/2026).
+from cal_iut.api.travaux_routes import router as _router_travaux
+from cal_iut.api.travaux_routes import router_ouvrier as _router_travaux_ouvrier
+
+app.include_router(_router_travaux_ouvrier)
+app.include_router(_router_travaux)
+
 # Relire un brouillon avant de le publier (16/11/2026, cf. `api/brouillons.py`).
 from cal_iut.api.brouillons import router as _router_brouillons
 
@@ -7928,6 +7939,22 @@ from cal_iut.mcp.server import MCP_ASGI
 async def mcp_jsonrpc(request: Request):
     """JSON-RPC MCP (initialize / tools) — Bearer via middleware, pas le cookie."""
     return await handle_mcp_post(request)
+
+
+@app.get("/installer-mcp", include_in_schema=False)
+def installer_mcp(request: Request):
+    """Mode d'emploi du MCP à coller dans une conversation Claude (public)."""
+    from fastapi.responses import PlainTextResponse
+
+    from cal_iut.mcp.installation import page_installation
+
+    # Derrière le proxy, l'adresse publique vient des en-têtes transmis.
+    schema = request.headers.get("x-forwarded-proto") or request.url.scheme
+    hote = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return PlainTextResponse(
+        page_installation(f"{schema}://{hote}"),
+        media_type="text/markdown; charset=utf-8",
+    )
 
 
 class _McpSlashFix:

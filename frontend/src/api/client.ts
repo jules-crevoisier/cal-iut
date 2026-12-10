@@ -388,6 +388,49 @@ export interface McpKey {
   last_used_at: string | null;
 }
 
+export interface OuvrierCalcul {
+  id: string;
+  nom: string;
+  cree_par: string;
+  cree_le: string;
+  dernier_contact: string | null;
+}
+
+export interface OuvrierCree extends OuvrierCalcul {
+  jeton: string;
+}
+
+export interface DemandeCalcul {
+  id: string;
+  parametres: { semestre_group: string };
+  statut: "en_attente" | "prise" | "terminee" | "echouee" | "annulee";
+  cree_par: string;
+  cree_le: string;
+  worker_id: string | null;
+  erreur: string | null;
+  run_id: number | null;
+}
+
+export async function listTravaux(): Promise<{ demandes: DemandeCalcul[]; workers: OuvrierCalcul[] }> {
+  return request("/travaux");
+}
+
+export async function poserDemandeCalcul(semestreGroup: string): Promise<DemandeCalcul> {
+  return request("/travaux", { method: "POST", body: JSON.stringify({ semestre_group: semestreGroup }) });
+}
+
+export async function annulerDemandeCalcul(id: string): Promise<void> {
+  await request(`/travaux/${id}/annuler`, { method: "POST" });
+}
+
+export async function creerOuvrierCalcul(nom: string): Promise<OuvrierCree> {
+  return request("/travaux/workers", { method: "POST", body: JSON.stringify({ nom }) });
+}
+
+export async function revoquerOuvrierCalcul(id: string): Promise<void> {
+  await request(`/travaux/workers/${id}`, { method: "DELETE" });
+}
+
 export interface McpKeyCreated extends McpKey {
   token: string;
 }

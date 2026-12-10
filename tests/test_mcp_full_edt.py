@@ -419,7 +419,9 @@ def test_should_list_ops_on_plan_tool_when_mcp_tools_listed(monkeypatch):
     assert reponse.status_code == 200
     outils = reponse.json()["result"]["tools"]
     noms = {t["name"] for t in outils}
-    assert noms == {"inspect", "plan", "apply"}
+    assert {"inspect", "plan", "apply"} <= noms
+    assert {"generation_etat", "generation_verifier", "generation_annuler", "generation_lancer", "worker_creer",
+            "brouillons_lister", "brouillon_publier"} <= noms
     plan_tool = next(t for t in outils if t["name"] == "plan")
     assert "ops" in plan_tool["inputSchema"]["properties"]
 

@@ -123,6 +123,11 @@ Puis ouvrir le fichier et remplacer `COLLER_LA_CLE_ICI` par la clé.
 `.claude/skills/cal-iut-edt/` pour Claude Code, `.cursor/skills/cal-iut-edt/` pour Cursor.
 Elle se charge toute seule quand on parle d'emploi du temps.
 
+**Lien d'installation.** `/installer-mcp` (public, sans secret) est une page écrite pour un assistant : coller
+« Installe le MCP cal-iut : https://cal-iut-mmi.srko.fr/installer-mcp » dans une conversation Claude, qui lit la page,
+configure l'outil utilisé (Claude Code, Desktop, Cursor, ou explique les gestes pour Claude.ai) et ne demande que la clé.
+Le bouton **Copier le message** de l'écran Clé API prépare ce message, clé comprise.
+
 **Faire écrire la configuration par l'assistant.** Coller ce message dans Claude Code ou Cursor :
 
 ```
@@ -216,3 +221,39 @@ Repères : `day` 0 = lundi … 4 = vendredi ; `slot` 0 = 8h, 1 = 9h30, 2 = 11h, 
   rafale de 150, en mode `enforce`). `/mcp` n'est jamais compressé en gzip.
 - **Code :** `src/cal_iut/mcp/` (`auth.py` authentification, `tools.py` outils, `http_rpc.py` JSON-RPC,
   `server.py` transport officiel, `journal.py` journal).
+
+
+---
+
+## 10. Générer depuis Claude : ouvriers de calcul
+
+Le serveur de production n'a que deux cœurs : il ne calcule pas les semestres. Une génération demandée par
+le MCP (`generation_lancer`) entre dans une **file** ; un **ouvrier** (un poste avec l'image Docker) la prend,
+calcule avec tous ses cœurs et dépose un **brouillon** à relire. Rien n'entre en service, rien ne part vers Celcat.
+
+Outils réservés aux comptes **administrateur** : `generation_etat`, `generation_verifier`, `generation_lancer`,
+`generation_annuler`, `travaux_etat`, `travaux_annuler`, `brouillons_lister`, `brouillon_publier`,
+`worker_creer`, `worker_revoquer`. Tout ce qui change quelque chose demande `confirm=true` ; la publication
+demande en plus la phrase exacte `PUBLIER <numéro>`. Aucun outil ne renvoie de nom ni d'e-mail d'enseignant.
+
+**Créer un ouvrier** : demander à Claude « crée un ouvrier de calcul » (`worker_creer`). Il rend une commande à
+lancer sur le poste (Docker requis) :
+
+```
+docker build -t cal-iut-worker -f deploy/worker/Dockerfile https://github.com/jules-crevoisier/cal-iut.git#main && docker run -d --name cal-iut-worker --restart unless-stopped -e CAL_IUT_URL=https://cal-iut-mmi.srko.fr -e CAL_IUT_WORKER_TOKEN=calw_... cal-iut-worker
+```
+
+Le jeton `calw_…` n'est montré qu'une fois, ne sert qu'aux routes `/travaux/worker/*` et se révoque (`worker_revoquer`).
+Les données des enseignants ne sont pas dans l'image : l'ouvrier les télécharge pendant qu'une demande lui est
+confiée. Sans signe de vie pendant 10 minutes, la demande retourne dans la file.
+
+**Régler les paramètres.** L'outil `reglages_api` (administrateur) lit (GET) et modifie (PUT, POST, DELETE avec
+`confirm=true`) les mêmes réglages que l'interface : `/reglages/…` et `/generations/{sae, annulations, regles, periode,
+plafonds, preferences, journee-etudiants, cours-hors-maquette, verification}/{groupe}`. Liste blanche de chemins, les
+routes de l'application font les mêmes contrôles qu'à l'écran avec les droits du compte (la clé est rejouée), aucun champ
+« mail » n'est renvoyé. Commencer par un GET pour voir le format.
+
+**Ouvrier sur GitHub Actions.** `.github/workflows/calcul-ouvrier.yml` (désactivé par défaut) prend une demande toutes
+les 15 minutes. Pour l'activer : créer un ouvrier « GitHub Actions » (`worker_creer`), poser les secrets
+`CAL_IUT_URL` et `CAL_IUT_WORKER_TOKEN`, puis la variable de dépôt `CAL_IUT_OUVRIER_ACTIF=true`. Le dépôt étant public,
+les journaux du job le sont aussi : la sortie du calcul y est volontairement muette.

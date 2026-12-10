@@ -320,3 +320,43 @@ def test_should_place_3h_at_slot_14h_when_ara_plan_is_applied(monter):
     assert etat.sessions_by_id[seance.id].duration_slots == 2
     pose = next(p for p in etat.timetable if p.session_id == seance.id)
     assert pose.slot == SLOT_14H
+
+
+def test_should_reevaluate_items_and_refuse_blocked_at_apply(monkeypatch):
+    from cal_iut.mcp import journal as mcp_journal
+    from cal_iut.mcp import tools
+
+    executes: list[dict] = []
+    monkeypatch.setattr(tools, "_executer_item", executes.append)
+    monkeypatch.setattr(mcp_journal, "append", lambda _e: None)
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "blocked"})
+    resultat = tools.apply(confirm=True, ops=[{"op": "unplace", "session_id": "s1", "status": "ok"}])
+    assert resultat["ok"] is False
+    assert executes == []
+
+
+def test_should_journal_applied_items_when_a_later_item_fails(monkeypatch):
+    from fastapi import HTTPException
+
+    from cal_iut.mcp import journal as mcp_journal
+    from cal_iut.mcp import tools
+
+    journal: list[dict] = []
+
+    def executer(item):
+        if item["session_id"] == "s2":
+            raise HTTPException(status_code=409, detail="conflit")
+
+    monkeypatch.setattr(tools, "_executer_item", executer)
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "ok"})
+    monkeypatch.setattr(mcp_journal, "append", journal.append)
+    resultat = tools.apply(
+        confirm=True,
+        ops=[
+            {"op": "unplace", "session_id": "s1"},
+            {"op": "unplace", "session_id": "s2"},
+        ],
+    )
+    assert resultat["ok"] is False
+    assert resultat["appliques"] == 1
+    assert len(journal) == 1 and journal[0]["partiel"] is True

@@ -13,6 +13,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+
+import { OuvriersCalcul } from "./OuvriersCalcul";
 import { Check, CircleDashed, CloudDownload, LoaderCircle, Sparkles, TriangleAlert, X } from "lucide-react";
 
 import {
@@ -948,6 +950,10 @@ export function GenerationView({
           </div>
         </section>
       )}
+
+      <section className="panel generation-carte" aria-label="Ouvriers de calcul">
+        <OuvriersCalcul />
+      </section>
 
       {detail && detail.id !== activeId && (
         <Resultat generation={detail} libelleGroupe={libelleGroupe(detail.parametres.semestre_group)} />

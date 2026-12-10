@@ -140,6 +140,7 @@ def test_le_mcp_apply_tient_le_verrou_sur_tout_le_lot(monkeypatch):
 
     vus: list[bool] = []
     monkeypatch.setattr(tools, "_executer_item", lambda item: vus.append(verrou_planning._is_owned()))
+    monkeypatch.setattr(tools, "_evaluer_item", lambda item: {**item, "status": "ok"})
     monkeypatch.setattr(tools.mcp_journal, "append", lambda entree: None)
     ops = [{"op": "move", "session_id": "A"}, {"op": "move", "session_id": "B"}]
     assert tools.apply(confirm=True, ops=ops)["ok"] is True
