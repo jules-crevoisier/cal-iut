@@ -695,7 +695,7 @@ def entree_pour_placement(
 
     if "," in groupe:
         bloquants.append(
-            f"plusieurs groupes ({groupe}) : Celcat n'en ouvre qu'un à la fois"
+            f"{BLOQUANT_PLUSIEURS_GROUPES} ({groupe}) : Celcat n'en ouvre qu'un à la fois"
         )
     groupe_celcat = libelle_groupe_celcat(groupe)
 
@@ -738,6 +738,36 @@ def entree_pour_placement(
 
 
 SEPARATEUR_GROUPE = "@"
+BLOQUANT_PLUSIEURS_GROUPES = "plusieurs groupes"
+
+
+def noms_groupes_celcat(libelles: list[str]) -> list[str]:
+    """Les fragments de groupe Celcat d'une séance, un par évènement à créer.
+    Même découpage pour l'écriture, la comparaison et la mise en file : sans
+    quoi les identifiants `<id>@TP A` divergent d'un côté à l'autre."""
+    joint = libelle_groupe_celcat(", ".join(libelles))
+    return [g.strip() for g in joint.split(",") if g.strip()]
+
+
+def placements_par_groupe(placements: list, libelles: dict[str, str]) -> list:
+    """Le planning vu comme Celcat le porte : un placement par groupe, sous
+    l'identifiant `<id>@<groupe>`. Un placement à groupe unique est rendu tel
+    quel (même objet)."""
+    from copy import copy
+
+    sortie: list = []
+    for p in placements:
+        ids = list(getattr(p, "group_ids", None) or [])
+        noms = noms_groupes_celcat([str(libelles.get(g, g)) for g in ids])
+        if len(noms) <= 1:
+            sortie.append(p)
+            continue
+        for gid, nom in zip(ids, noms):
+            copie = copy(p)
+            copie.session_id = f"{p.session_id}{SEPARATEUR_GROUPE}{nom}"
+            copie.group_ids = [gid]
+            sortie.append(copie)
+    return sortie
 
 
 def eclater_par_groupe(entree: EntreeCelcat) -> list[EntreeCelcat]:
@@ -755,8 +785,16 @@ def eclater_par_groupe(entree: EntreeCelcat) -> list[EntreeCelcat]:
     groupes = [g.strip() for g in entree.groupe.split(",") if g.strip()]
     if len(groupes) <= 1:
         return [entree]
+    # Le bloquant « plusieurs groupes » visait la séance commune : chaque
+    # évènement éclaté n'en a plus qu'un.
+    restants = [b for b in entree.bloquants if not b.startswith(BLOQUANT_PLUSIEURS_GROUPES)]
     return [
-        replace(entree, session_id=f"{entree.session_id}{SEPARATEUR_GROUPE}{g}", groupe=g)
+        replace(
+            entree,
+            session_id=f"{entree.session_id}{SEPARATEUR_GROUPE}{g}",
+            groupe=g,
+            bloquants=list(restants),
+        )
         for g in groupes
     ]
 

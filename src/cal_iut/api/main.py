@@ -5182,7 +5182,8 @@ def celcat_instantane_rafraichir() -> CelcatInstantaneDemandeResponse:
 
 def _infos_seance_comparaison(state: object, session_id: object) -> dict:
     """Nom du module et enseignants d'une séance, pour l'écran des écarts Celcat."""
-    session = state.sessions_by_id.get(str(session_id or ""))
+    # `<id>@TP A` : l'évènement d'un groupe d'une séance commune.
+    session = state.sessions_by_id.get(str(session_id or "").split("@", 1)[0])
     if session is None:
         return {"module_nom": None, "enseignants": []}
     noms = {}
@@ -5757,7 +5758,7 @@ def celcat_mappings(semaine: int | None = None) -> CelcatMappingsResponse:
         # le clic n'avait rien fait (Kyllian Bresson, 25/09/2026).
         if famille and cle and cle in doc.get(famille, {}):
             continue
-        place = semaine_du_placement.get(sid)
+        place = semaine_du_placement.get(sid.split("@", 1)[0])
         if semaine is not None and place is not None and place != semaine:
             ailleurs += 1
             continue

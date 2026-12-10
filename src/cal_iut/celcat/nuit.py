@@ -1332,6 +1332,16 @@ def _consommer_file(
         eid = job.get("event_id")
         gid = job.get("group_id")
         if eid in (None, "") or gid in (None, ""):
+            # Impossible à localiser, donc à supprimer. Le job reste en file,
+            # mais il le dit : sauté en silence, il y restait pour toujours
+            # sans que personne ne sache pourquoi (10/12/2026, 19 jobs).
+            manque = "group_id" if gid in (None, "") else "event_id"
+            motif_s = (
+                f"suppression impossible, {manque} manquant (event_id={eid}) : "
+                "à vérifier dans Celcat"
+            )
+            bilan.ignores.append((sid, motif_s))
+            _bloquer(sid, motif_s)
             continue
         elements_s.append(ElementSuppression(session_id=sid, event_id=int(eid), group_id=int(gid)))
         jobs_s[sid] = job

@@ -24,7 +24,13 @@ from cal_iut.celcat.file_attente import (
 )
 from cal_iut.celcat.lecture import EvenementCelcat, meme_creneau
 from cal_iut.celcat.logs import append as append_log
-from cal_iut.celcat.mapping import SLOT_TIMES, libelle_groupe_celcat, load_celcat_config
+from cal_iut.celcat.mapping import (
+    SEPARATEUR_GROUPE,
+    SLOT_TIMES,
+    libelle_groupe_celcat,
+    load_celcat_config,
+    noms_groupes_celcat,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -193,9 +199,13 @@ def correspond_live(session: Any, placement: Any, ev: EvenementCelcat) -> bool:
     nom = (ev.module_nom or "").upper()
     if not nom.startswith(code):
         return False
-    groupe = _libelle_groupe(session).strip().upper()
+    libelles = {g.id: g.label for g in get_state().groups}
+    ids = list(getattr(session, "group_ids", None) or [])
+    groupes = [str(libelles.get(g, g)).strip().upper() for g in ids] if len(ids) > 1 else [
+        _libelle_groupe(session).strip().upper()
+    ]
     vu = ev.groupe_nom.strip().upper()
-    if groupe and groupe not in vu and vu != groupe:
+    if any(groupes) and not any(g and g in vu for g in groupes):
         return False
     jour, heure = _creneau(placement)
     if ev.jour and ev.jour != jour:
@@ -292,53 +302,45 @@ def _executer(session_id: str, action: str) -> None:
             pass
         return
 
-    journal = doc.get("journal") or {}
-    row = journal.get(session_id) if isinstance(journal, dict) else None
-    event_id = _event_id_journal(row) if isinstance(row, dict) else None
+    journal = doc.get("journal")
+    journal = journal if isinstance(journal, dict) else {}
     placement = _placement_pour(session_id)
     semaine = getattr(placement, "week", None)
+    cibles = _cibles(session_id, session, placement)
 
-    if action == "create":
-        if event_id is None:
-            job: dict[str, Any] = {"action": "create", "session_id": session_id}
+    if action in ("create", "update"):
+        for cible, group_id in cibles:
+            row = _ligne_journal(journal, session_id, cible, group_id)
+            event_id = _event_id_journal(row) if row else None
+            if event_id is None:
+                job: dict[str, Any] = {"action": "create", "session_id": cible}
+            elif action == "update":
+                job = {"action": "update", "session_id": cible, "event_id": event_id}
+            else:
+                continue
             if semaine is not None:
                 job["semaine"] = semaine
             enfiler(job)
-        return
-
-    if action == "update":
-        if event_id is not None:
-            job = {"action": "update", "session_id": session_id, "event_id": event_id}
-            if semaine is not None:
-                job["semaine"] = semaine
-            enfiler(job)
-            return
-        job = {"action": "create", "session_id": session_id}
-        if semaine is not None:
-            job["semaine"] = semaine
-        enfiler(job)
         return
 
     if action != "delete":
         return
 
-    # Résolu depuis la config locale (jamais un appel RPC) : porté sur
-    # CHAQUE job de suppression, y compris quand l'événement Live n'a pas
-    # encore été vu par ce process — cf. `_group_id_celcat`.
-    group_id = _group_id_celcat(session)
-
-    if event_id is not None:
-        ev = _trouver_evenement(event_id)
-        if ev is not None and not autoriser_suppression(ev):
-            return
-        if group_id is None and ev is not None:
-            group_id = ev.group_id
-        job: dict[str, Any] = {"action": "delete", "session_id": session_id, "event_id": event_id}
-        if group_id is not None:
-            job["group_id"] = group_id
-        if semaine is not None:
-            job["semaine"] = semaine
-        enfiler(job)
+    # Tout ce que le journal a écrit pour cette séance, sous son identifiant
+    # nu ou sous celui d'un de ses groupes, y compris un groupe retiré depuis.
+    saisies = {
+        cle: row
+        for cle, row in journal.items()
+        if (cle == session_id or cle.startswith(session_id + SEPARATEUR_GROUPE))
+        and isinstance(row, dict)
+        and _event_id_journal(row) is not None
+    }
+    groupes = dict(cibles)
+    for cle, row in saisies.items():
+        _enfiler_suppression(cle, _event_id_journal(row), groupes.get(cle), row, semaine)
+    if saisies or len(cibles) > 1:
+        # Séance à plusieurs groupes sans trace au journal : rien à deviner,
+        # la comparaison de nuit signalera les évènements en trop.
         return
 
     if session is None or placement is None:
@@ -350,9 +352,75 @@ def _executer(session_id: str, action: str) -> None:
     if not autoriser_suppression(unique):
         return
     job = {"action": "delete", "session_id": session_id, "event_id": unique.event_id}
+    group_id = _group_id_celcat(session)
     gid = group_id if group_id is not None else unique.group_id
     if gid is not None:
         job["group_id"] = gid
+    if semaine is not None:
+        job["semaine"] = semaine
+    enfiler(job)
+
+
+def _cibles(session_id: str, session: Any, placement: Any) -> list[tuple[str, int | None]]:
+    """Les évènements Celcat d'une séance : `(identifiant, group_id)`. Un seul
+    en général, un par groupe pour une séance commune (`<id>@TP A`…)."""
+    ids = list(
+        getattr(placement, "group_ids", None) or getattr(session, "group_ids", None) or []
+    )
+    libelles = {g.id: g.label for g in get_state().groups}
+    noms = noms_groupes_celcat([str(libelles.get(g, g)) for g in ids])
+    if len(noms) <= 1:
+        return [(session_id, _group_id_celcat(session))]
+    semestre = str(getattr(session, "semestre", "") or "").strip()
+    return [
+        (
+            f"{session_id}{SEPARATEUR_GROUPE}{nom}",
+            _groupes_celcat().get(f"BUT MMI {semestre} {nom}"),
+        )
+        for nom in noms
+    ]
+
+
+def _ligne_journal(
+    journal: dict[str, Any], session_id: str, cible: str, group_id: int | None
+) -> dict[str, Any] | None:
+    """La ligne du journal d'un évènement. À défaut, celle de la même séance
+    sous un autre identifiant (nu ↔ `@groupe`) écrite sur le MÊME groupe
+    Celcat : la recréer poserait un doublon."""
+    row = journal.get(cible)
+    if isinstance(row, dict):
+        return row
+    if group_id is None:
+        return None
+    for cle, autre in journal.items():
+        if (
+            (cle == session_id or cle.startswith(session_id + SEPARATEUR_GROUPE))
+            and isinstance(autre, dict)
+            and str(autre.get("group_id") or "") == str(group_id)
+        ):
+            return autre
+    return None
+
+
+def _enfiler_suppression(
+    cible: str,
+    event_id: int,
+    group_id: int | None,
+    row: dict[str, Any],
+    semaine: int | None,
+) -> None:
+    ev = _trouver_evenement(event_id)
+    if ev is not None and not autoriser_suppression(ev):
+        return
+    # Le groupe sur lequel nous avons ÉCRIT d'abord : la séance a pu changer
+    # de groupe, ou disparaître (séance personnalisée effacée).
+    if str(row.get("group_id") or "").isdigit():
+        group_id = int(row["group_id"])
+    if group_id is None and ev is not None:
+        group_id = ev.group_id
+    job: dict[str, Any] = {"action": "delete", "session_id": cible, "event_id": event_id}
+    if group_id is not None:
+        job["group_id"] = group_id
     if semaine is not None:
         job["semaine"] = semaine
     enfiler(job)
