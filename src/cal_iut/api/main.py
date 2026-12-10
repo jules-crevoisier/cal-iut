@@ -7947,13 +7947,11 @@ def installer_mcp(request: Request):
     """Mode d'emploi du MCP à coller dans une conversation Claude (public)."""
     from fastapi.responses import PlainTextResponse
 
-    from cal_iut.mcp.installation import page_installation
+    from cal_iut.mcp.installation import adresse_publique, page_installation
 
-    # Derrière le proxy, l'adresse publique vient des en-têtes transmis.
-    schema = request.headers.get("x-forwarded-proto") or request.url.scheme
     hote = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
     return PlainTextResponse(
-        page_installation(f"{schema}://{hote}"),
+        page_installation(adresse_publique(hote)),
         media_type="text/markdown; charset=utf-8",
     )
 

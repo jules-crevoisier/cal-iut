@@ -50,6 +50,13 @@ function configurationFichier(url: string, cle: string): string {
 
 /** Exemples `curl` de la page « Accès API » : `$CLE` tant qu'aucune clé
  *  neuve n'est affichée (une clé enregistrée n'est jamais relisible). */
+/** Le message à coller dans Claude. SANS la clé : une clé écrite dans une
+ *  conversation reste dans son historique ; la personne la saisit elle-même
+ *  dans la configuration que Claude prépare. */
+export const MESSAGE_INSTALLATION = (origine: string): string =>
+  `Installe le serveur MCP cal-iut en suivant ${origine}/installer-mcp . ` +
+  "Ne me demande pas ma clé et je ne la colle pas ici : je la saisirai moi-même dans la configuration.";
+
 export function exemplesCurl(origine: string, cle = "$CLE"): string {
   return [
     `curl -H "Authorization: Bearer ${cle}" ${origine}/api/v1/version`,
@@ -192,12 +199,17 @@ export function McpKeysView({ variante = "compte" }: { variante?: "compte" | "ap
             <li>Générez une clé ci-dessus (à copier tout de suite : elle ne s’affiche qu’une fois).</li>
             <li>Copiez le message d’installation.</li>
             <li>
-              Collez-le dans une conversation Claude (Claude Code, Desktop, Cursor ou Claude.ai) en y ajoutant votre
-              clé : Claude lit <code>{origine}/installer-mcp</code> et configure tout.
+              Collez-le dans une conversation Claude (Claude Code, Desktop, Cursor ou Claude.ai) : Claude lit{" "}
+              <code>{origine}/installer-mcp</code> et prépare la configuration. Saisissez votre clé vous-même là où
+              il vous l’indique.
             </li>
           </ol>
+          <p className="alerte" role="note">
+            <strong>Ne collez jamais votre clé dans une conversation Claude</strong> : elle y resterait enregistrée.
+            Si cela arrive, révoquez-la ici et générez-en une autre.
+          </p>
           <CopyButton
-            text={`Installe le serveur MCP cal-iut en suivant ${origine}/installer-mcp . Ma clé : `}
+            text={MESSAGE_INSTALLATION(origine)}
             idleLabel="Copier le message d’installation"
             className="btn btn--primary"
           />
@@ -264,7 +276,7 @@ export function McpKeysView({ variante = "compte" }: { variante?: "compte" | "ap
                 <dd>
                   <code>Installe le MCP cal-iut : {origine}/installer-mcp</code>
                   <CopyButton
-                    text={`Installe le serveur MCP cal-iut en suivant ${origine}/installer-mcp . Ma clé : ${brutUneFois}`}
+                    text={MESSAGE_INSTALLATION(origine)}
                     idleLabel="Copier le message"
                   />
                 </dd>

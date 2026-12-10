@@ -126,7 +126,7 @@ Elle se charge toute seule quand on parle d'emploi du temps.
 **Lien d'installation.** `/installer-mcp` (public, sans secret) est une page écrite pour un assistant : coller
 « Installe le MCP cal-iut : https://cal-iut-mmi.srko.fr/installer-mcp » dans une conversation Claude, qui lit la page,
 configure l'outil utilisé (Claude Code, Desktop, Cursor, ou explique les gestes pour Claude.ai) et ne demande que la clé.
-Le bouton **Copier le message** de l'écran Clé API prépare ce message, clé comprise.
+Le bouton **Copier le message** de l'écran Clé API (menu du profil → Piloter avec Claude) prépare ce message, SANS la clé : la page interdit à l'assistant de la demander, la personne la saisit elle-même. Ne jamais coller une clé dans une conversation Claude (elle y resterait) ; si c'est arrivé, la révoquer et en générer une autre. L'adresse donnée est toujours en https.
 
 **Faire écrire la configuration par l'assistant.** Coller ce message dans Claude Code ou Cursor :
 
