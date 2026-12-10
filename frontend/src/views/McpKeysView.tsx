@@ -185,6 +185,25 @@ export function McpKeysView({ variante = "compte" }: { variante?: "compte" | "ap
         <p className="muted cles-plein">5 clés actives au plus : révoquez-en une pour en générer une autre.</p>
       )}
 
+      {!acces && (
+        <section className="panel cles-installer" aria-labelledby="cles-installer-titre">
+          <h2 id="cles-installer-titre">Installer dans Claude</h2>
+          <ol>
+            <li>Générez une clé ci-dessus (à copier tout de suite : elle ne s’affiche qu’une fois).</li>
+            <li>Copiez le message d’installation.</li>
+            <li>
+              Collez-le dans une conversation Claude (Claude Code, Desktop, Cursor ou Claude.ai) en y ajoutant votre
+              clé : Claude lit <code>{origine}/installer-mcp</code> et configure tout.
+            </li>
+          </ol>
+          <CopyButton
+            text={`Installe le serveur MCP cal-iut en suivant ${origine}/installer-mcp . Ma clé : `}
+            idleLabel="Copier le message d’installation"
+            className="btn btn--primary"
+          />
+        </section>
+      )}
+
       {erreur && (
         <p className="alerte" role="alert">
           {erreur}

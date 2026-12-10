@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
+  Bot,
   CalendarDays,
   CalendarRange,
   ChevronsLeft,
@@ -97,6 +98,7 @@ const GROUPE_ADMIN: NavGroup = {
     { id: "celcat", label: "Celcat", icone: RefreshCcw },
     { id: "sauvegardes", label: "Sauvegardes", icone: DatabaseBackup },
     { id: "trafic", label: "Trafic", icone: ShieldBan },
+    { id: "mcp", label: "Piloter avec Claude", icone: Bot },
   ],
 };
 

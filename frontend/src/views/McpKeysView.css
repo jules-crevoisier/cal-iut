@@ -259,3 +259,13 @@
     color: var(--ink-soft);
   }
 }
+
+.cles-installer {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.cles-installer ol {
+  margin: 0;
+  padding-left: 1.25rem;
+}
