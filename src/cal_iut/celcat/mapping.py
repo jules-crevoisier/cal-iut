@@ -755,8 +755,13 @@ def eclater_par_groupe(entree: EntreeCelcat) -> list[EntreeCelcat]:
     groupes = [g.strip() for g in entree.groupe.split(",") if g.strip()]
     if len(groupes) <= 1:
         return [entree]
+    # Le bloquant « plusieurs groupes » ne vaut plus : chaque entrée n'en a qu'un.
+    bloquants = [b for b in entree.bloquants if not str(b).startswith("plusieurs groupes")]
     return [
-        replace(entree, session_id=f"{entree.session_id}{SEPARATEUR_GROUPE}{g}", groupe=g)
+        replace(
+            entree, session_id=f"{entree.session_id}{SEPARATEUR_GROUPE}{g}", groupe=g,
+            bloquants=list(bloquants),
+        )
         for g in groupes
     ]
 

@@ -184,6 +184,33 @@ class ContexteComparaison:
         self.enseignants_celcat = enseignants_celcat or {}
 
 
+def placements_eclates(state: Any) -> list[Any]:
+    """Les placements du planning, un par groupe pour une séance commune à
+    plusieurs groupes (PTUT « TP A, TP B, TP C »).
+
+    MÊME ÉCLATEMENT que `mapping.eclater_par_groupe` (PR 299) : identifiant
+    `<id>@<groupe>`, un seul groupe par placement. Sans lui, la comparaison
+    et le balayage de nuit raisonnaient sur l'identifiant nu, alors que les
+    entrées Celcat portaient `<id>@TP A` : aucun job par TP n'était mis en
+    file, et les évènements créés par TP auraient été vus « en trop »."""
+    from dataclasses import replace
+
+    from cal_iut.celcat.mapping import SEPARATEUR_GROUPE
+
+    libelle = {g.id: g.label for g in state.groups}
+    sortie: list[Any] = []
+    for p in state.timetable:
+        ids = list(getattr(p, "group_ids", None) or [])
+        groupes = [(g, str(libelle.get(g, g)).strip()) for g in ids]
+        groupes = [(g, nom) for g, nom in groupes if nom]
+        if len(groupes) <= 1:
+            sortie.append(p)
+            continue
+        for g, nom in groupes:
+            sortie.append(replace(p, session_id=f"{p.session_id}{SEPARATEUR_GROUPE}{nom}", group_ids=[g]))
+    return sortie
+
+
 def contexte(state: Any) -> ContexteComparaison:
     """Les correspondances cal-iut -> Celcat, depuis l'état applicatif.
 
@@ -208,8 +235,10 @@ def contexte(state: Any) -> ContexteComparaison:
     non_envoyees: set[str] = set()
     enseignants_celcat: dict[str, str] = {}
 
-    for placement in state.timetable:
-        session = state.sessions_by_id.get(placement.session_id)
+    from cal_iut.celcat.mapping import SEPARATEUR_GROUPE
+
+    for placement in placements_eclates(state):
+        session = state.sessions_by_id.get(placement.session_id.split(SEPARATEUR_GROUPE, 1)[0])
         regle, refus = regle_pour(
             cfg, str(placement.course_code or ""),
             str(getattr(getattr(session, "session_type", None), "value", "") or ""),
@@ -288,7 +317,7 @@ def lignes(
         return []
     c = ctx or contexte(state)
     return comparer(
-        placements=list(state.timetable),
+        placements=placements_eclates(state),
         evenements=evenements_du_planning(state, evenements),
         semaine=semaine,
         semaine_celcat=semaine_celcat,
