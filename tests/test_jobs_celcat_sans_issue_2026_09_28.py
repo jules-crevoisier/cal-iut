@@ -501,3 +501,27 @@ def test_job_normal_non_touche_par_les_nouvelles_regles(planning, monkeypatch) -
     assert bilan.ignores == []
     assert bilan.purges == []
     assert lister() == [], "le job traité doit sortir de la file, comme avant ce correctif"
+
+
+# ---------------------------------------------------------------------------
+# Job d'avant la PR 299 : identifiant nu d'une séance désormais éclatée en
+# `<id>@TP A`, `<id>@TP B`… Il ne correspondra plus jamais : purgé.
+# ---------------------------------------------------------------------------
+
+
+def test_purge_un_job_dont_la_seance_est_eclatee_par_tp(planning) -> None:  # noqa: F811
+    activer_saisie(planning)
+    vider_file()
+    _placer("s-existe-encore-3")
+    nu = "WS301D-S3-PTUT-CUSTOM2-x"
+    entrees = {f"{nu}@TP A": object(), f"{nu}@TP B": object()}
+    job = {"action": "create", "session_id": nu, "semaine": SEMAINE}
+
+    bilan = BilanDrainage()
+    a_retirer: list = []
+    assert _purger_si_session_disparue(job, nu, get_state(), a_retirer, bilan, entrees) is True
+    assert a_retirer == [job]
+    # Sans entrées éclatées correspondantes : comportement inchangé (pas de purge).
+    a_retirer2: list = []
+    assert _purger_si_session_disparue(job, nu, get_state(), a_retirer2, BilanDrainage(), {}) is False
+    assert a_retirer2 == []
