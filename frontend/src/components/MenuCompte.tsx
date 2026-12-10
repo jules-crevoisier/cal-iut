@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { KeyRound, LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { Bot, KeyRound, LogOut, Monitor, Moon, Sun } from "lucide-react";
 
 import { choisirTheme, lireTheme, type Theme } from "../utils/theme";
 
@@ -98,6 +98,20 @@ export function MenuCompte({ email, role, panne, onCle, onDeconnexion }: MenuCom
               }}
             >
               <KeyRound size={16} aria-hidden="true" /> Clé API
+            </button>
+          )}
+          {onCle && (
+            // Même écran que « Clé API » : c'est là qu'on génère la clé et qu'on
+            // copie le message qui fait installer le MCP par Claude.
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOuvert(false);
+                onCle();
+              }}
+            >
+              <Bot size={16} aria-hidden="true" /> Piloter avec Claude
             </button>
           )}
           <div className="compte-theme" role="radiogroup" aria-label="Thème">
