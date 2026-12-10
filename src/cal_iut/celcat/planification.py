@@ -38,7 +38,13 @@ import re
 from typing import Any
 
 from cal_iut.celcat.comparaison import comparer
-from cal_iut.celcat.mapping import libelle_groupe_celcat, load_celcat_config, regle_pour
+from cal_iut.celcat.mapping import (
+    SEPARATEUR_GROUPE,
+    libelle_groupe_celcat,
+    load_celcat_config,
+    placements_par_groupe,
+    regle_pour,
+)
 
 _SEMESTRE_DU_GROUPE = re.compile(r"\bS([1-6])\b")
 
@@ -208,8 +214,8 @@ def contexte(state: Any) -> ContexteComparaison:
     non_envoyees: set[str] = set()
     enseignants_celcat: dict[str, str] = {}
 
-    for placement in state.timetable:
-        session = state.sessions_by_id.get(placement.session_id)
+    for placement in placements_par_groupe(state.timetable, libelles):
+        session = state.sessions_by_id.get(placement.session_id.split(SEPARATEUR_GROUPE, 1)[0])
         regle, refus = regle_pour(
             cfg, str(placement.course_code or ""),
             str(getattr(getattr(session, "session_type", None), "value", "") or ""),
@@ -288,7 +294,7 @@ def lignes(
         return []
     c = ctx or contexte(state)
     return comparer(
-        placements=list(state.timetable),
+        placements=placements_par_groupe(state.timetable, {g.id: g.label for g in state.groups}),
         evenements=evenements_du_planning(state, evenements),
         semaine=semaine,
         semaine_celcat=semaine_celcat,
