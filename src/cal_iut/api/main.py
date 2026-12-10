@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import os
 import re
 import sys
 import threading
@@ -345,9 +346,21 @@ class _GZipSaufMcp:
 # `minimum_size` ne s'applique qu'à une réponse reçue d'un seul bloc.
 app.add_middleware(_GZipSaufMcp)
 
+def _origines_cors() -> list[str]:
+    """Origines autorisées à lire l'API depuis un navigateur : l'adresse
+    publique de l'appli (`CAL_IUT_PUBLIC_URL`) et celles de
+    `CAL_IUT_CORS_ORIGINS` (séparées par des virgules). Aucune des deux
+    posée (dev, tests) : `*`, comme avant."""
+    origines = [o.strip().rstrip("/") for o in os.environ.get("CAL_IUT_CORS_ORIGINS", "").split(",") if o.strip()]
+    publique = os.environ.get("CAL_IUT_PUBLIC_URL", "").strip().rstrip("/")
+    if publique:
+        origines.append(publique)
+    return origines or ["*"]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_origines_cors(),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -788,7 +801,10 @@ def auth_signup(body: SignupRequest, request: Request) -> SignupResponse | JSONR
     repo = _account_repo()
     existing = repo.get_by_email(email)
     if existing is not None and existing.status != "pending_email":
-        return JSONResponse(status_code=409, content={"message": "Un compte existe déjà pour cet email."})
+        # Même réponse qu'une inscription réussie : un 409 permettait de
+        # savoir quelles adresses ont un compte (énumération, passe de
+        # sécurité du 09/12/2026). Aucun mail n'est envoyé.
+        return SignupResponse(status="pending_email")
 
     password_hash = accounts.hash_password(body.password)
     if existing is None:
@@ -1559,12 +1575,26 @@ def variante_lecture(request: Request) -> str:
     return "complet" if user is not None and user.status == "active" else "public"
 
 
+def noms_publics_masques() -> bool:
+    """Interrupteur `CAL_IUT_MASQUER_NOMS_PUBLICS` (ÉTEINT par défaut).
+
+    Éteint : les noms complets des enseignants s'affichent sur les pages
+    publiques et dans les flux .ics, comme depuis le 28/08/2026. Allumé : ils
+    sont remplacés par le code (trigramme) dans la variante publique du
+    payload, dans `/ics/version` et dans les flux .ics. Les comptes connectés
+    gardent les noms."""
+    return os.environ.get("CAL_IUT_MASQUER_NOMS_PUBLICS", "").strip().lower() in ("1", "on", "true", "oui")
+
+
 def expurger_payload(payload: dict[str, object]) -> dict[str, object]:
     """Version publique du payload (cf. `_CLES_PRIVEES_PAYLOAD`)."""
     vide: dict[str, object] = {
         "teacherEmails": {}, "surchargesReference": {}, "intervenantsAppli": {}, "teacherIdentites": {},
     }
-    return {k: (vide.get(k, []) if k in _CLES_PRIVEES_PAYLOAD else v) for k, v in payload.items()}
+    public = {k: (vide.get(k, []) if k in _CLES_PRIVEES_PAYLOAD else v) for k, v in payload.items()}
+    if noms_publics_masques() and isinstance(public.get("teacherLabels"), dict):
+        public["teacherLabels"] = {code: code for code in public["teacherLabels"]}
+    return public
 
 
 # Dernier payload complet calculé, avec la révision qui l'a produit — partagé
@@ -2839,7 +2869,7 @@ def _ics_versions(state: object) -> dict[str, list[dict[str, object]]]:
             "lien": f"/ics/groupe/{g.id}.ics",
         })
 
-    noms = _noms_enseignants(state)
+    noms = {} if noms_publics_masques() else _noms_enseignants(state)
     enseignants = []
     for code in sorted(par_enseignant):
         enseignants.append({
@@ -2905,6 +2935,8 @@ def ics_teacher(code: str, request: Request) -> Response:
                 etat, [p for p in etat.timetable if code in (p.teacher_codes or [])]
             )
             noms = {**_noms_enseignants(etat), **noms}
+        if noms_publics_masques():
+            noms = {}
         group_labels = {g.id: g.label for g in state.groups}
         from cal_iut.api.ics_feed import build_ics
 
@@ -2939,6 +2971,8 @@ def ics_groupe(group_id: str, request: Request) -> Response:
                 etat, [p for p in etat.timetable if cohort.intersection(p.group_ids or [])]
             )
             noms = {**_noms_enseignants(etat), **noms}
+        if noms_publics_masques():
+            noms = {}
         group_labels = {g.id: g.label for g in state.groups}
         label = group_labels.get(group_id, group_id)
         parcours = next((g.parcours for g in state.groups if g.id == group_id), None)
