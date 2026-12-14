@@ -993,6 +993,9 @@ class CelcatComparaisonResponse(BaseModel):
     releve_le: str | None = None
     age_secondes: float | None = None
     perime: bool = True
+    # Dernière erreur de lecture de Celcat, s'il y en a une (le relevé affiché
+    # est alors le dernier réussi, avec sa date).
+    erreur: str | None = None
     lignes: list[dict] = Field(default_factory=list)
 
 

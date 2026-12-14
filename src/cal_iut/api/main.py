@@ -5236,6 +5236,9 @@ def celcat_comparaison(semaine: int = 0) -> CelcatComparaisonResponse:
 
     # Sans relevé, toutes les séances paraîtraient absentes de Celcat : un
     # écran qui hurlerait au désastre alors qu'on n'a simplement rien lu.
+    # Un relevé SANS ÉVÈNEMENT dit la même chose (14/12/2026 : un échec VPN
+    # avait déposé un relevé vide daté de l'instant, et l'écran annonçait
+    # 183 séances « à créer » sur 183, pour toutes les semaines).
     # Par `planification.lignes`, comme le robot : mêmes garde-fous (les
     # évènements d'un autre semestre ne sont pas « en trop », le semestre
     # pair n'est pas encore comparé).
@@ -5255,7 +5258,7 @@ def celcat_comparaison(semaine: int = 0) -> CelcatComparaisonResponse:
             # pourtant inchangees.
             journal=journal_event_ids(charger_celcat()),
         )
-        if releve.releve_le is not None
+        if releve.releve_le is not None and releve.evenements
         else []
     )
 
@@ -5272,6 +5275,7 @@ def celcat_comparaison(semaine: int = 0) -> CelcatComparaisonResponse:
         releve_le=releve.releve_le,
         age_secondes=releve.age_secondes,
         perime=releve.perime,
+        erreur=releve.erreur,
         lignes=lignes,
     )
 

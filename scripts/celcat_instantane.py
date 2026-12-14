@@ -48,7 +48,7 @@ from cal_iut.celcat import occupations
 from cal_iut.celcat import reseau
 from cal_iut.celcat.ecriture import resoudre_groupe
 from cal_iut.celcat.etat import worker_en_pause
-from cal_iut.celcat.instantane import consommer_demande, enregistrer, releve_du
+from cal_iut.celcat.instantane import consommer_demande, enregistrer, enregistrer_echec, releve_du
 from cal_iut.celcat.lecture import evenement_depuis_rpc
 from cal_iut.celcat.rpc import charger_edt
 
@@ -198,7 +198,7 @@ def principal() -> int:
         with reseau.acces(url, monter_le_vpn=args.vpn) as diag:
             if not diag.joignable:
                 if faire_instantane:
-                    enregistrer([], groupes=[], erreur=f"Celcat injoignable : {diag.detail}")
+                    enregistrer_echec(f"Celcat injoignable : {diag.detail}")
                 if faire_occupations:
                     occupations.enregistrer_echec(f"Celcat injoignable : {diag.detail}")
                 print(f"Celcat injoignable : {diag.detail}", file=sys.stderr)
@@ -223,7 +223,7 @@ def principal() -> int:
         # L'échec est ENREGISTRÉ, jamais avalé : un instantané vide sans
         # explication renverrait au silence que tout ce travail répare.
         if faire_instantane:
-            enregistrer([], groupes=[], erreur=f"{type(exc).__name__} : {exc}")
+            enregistrer_echec(f"{type(exc).__name__} : {exc}")
         if faire_occupations and not occupations_ecrites:
             occupations.enregistrer_echec(f"{type(exc).__name__} : {exc}")
         print(f"relevé impossible : {exc}", file=sys.stderr)

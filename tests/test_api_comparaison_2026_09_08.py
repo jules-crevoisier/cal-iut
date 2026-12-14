@@ -153,3 +153,52 @@ def test_sans_releve_la_comparaison_refuse_de_conclure() -> None:
     assert corps["releve_le"] is None
     assert corps["lignes"] == []
     assert corps["perime"] is True
+
+
+def test_un_echec_de_lecture_garde_le_dernier_bon_releve() -> None:
+    """14/12/2026 : un échec VPN écrivait un relevé VIDE daté de maintenant.
+    L'écran annonçait 183 séances « à créer » sur 183, toutes semaines
+    confondues. L'échec doit garder le dernier relevé réussi, avec sa date."""
+    instantane.enregistrer([_ev()], groupes=["BUT MMI S1 CM"], releve_le="2026-12-14T20:00:00+00:00")
+
+    instantane.enregistrer_echec("Celcat injoignable : VPN absent")
+
+    releve = instantane.lire()
+    assert len(releve.evenements) == 1
+    assert releve.releve_le == "2026-12-14T20:00:00+00:00"
+    assert releve.erreur == "Celcat injoignable : VPN absent"
+    assert releve.echec_le is not None
+    corps = client.get(f"/celcat/comparaison?semaine={SEMAINE}").json()
+    assert corps["erreur"] == "Celcat injoignable : VPN absent"
+
+
+def test_un_echec_sans_releve_anterieur_ne_depose_pas_de_faux_releve() -> None:
+    instantane.enregistrer_echec("Celcat injoignable : VPN absent")
+
+    releve = instantane.lire()
+    assert releve.releve_le is None
+    assert releve.evenements == []
+    corps = client.get(f"/celcat/comparaison?semaine={SEMAINE}").json()
+    assert corps["lignes"] == []
+
+
+def test_un_releve_sans_evenement_ne_fait_pas_croire_que_tout_est_a_creer() -> None:
+    """Même un relevé vide daté de maintenant (ancien format) ne produit
+    aucune ligne « absente »."""
+    instantane.enregistrer([], groupes=[])
+
+    corps = client.get(f"/celcat/comparaison?semaine={SEMAINE}").json()
+    assert corps["lignes"] == []
+
+
+def test_apres_un_echec_recent_on_ne_retente_pas_le_vpn_a_chaque_cycle() -> None:
+    instantane.enregistrer(
+        [_ev()], groupes=[], releve_le="2020-01-01T00:00:00+00:00"
+    )  # très périmé
+    assert instantane.releve_du() is True
+
+    instantane.enregistrer_echec("VPN absent")
+    assert instantane.releve_du() is False
+
+    instantane.enregistrer_echec("VPN absent", echec_le="2020-01-01T00:00:00+00:00")
+    assert instantane.releve_du() is True
