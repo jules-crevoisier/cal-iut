@@ -77,6 +77,16 @@ function libellePeriode(p: string[]): string {
   return `${JOUR.format(versDate(p[0]))} – ${JOUR_AN.format(versDate(p[p.length - 1]))}`;
 }
 
+/** Au-delà, une SAE tient en peu de jours mais les journées sont pleines :
+ * l'an dernier, SAE203 (28 créneaux) s'étalait sur 8 jours en deux parties
+ * (3,5 par jour). Indicatif, rien n'est refusé. */
+export const SEANCES_PAR_JOUR_CONFORTABLE = 4;
+
+/** Séances par jour de SAE (null sans date). */
+export function seancesParJour(seances: number, nbJoursDates: number): number | null {
+  return nbJoursDates > 0 ? seances / nbJoursDates : null;
+}
+
 function nbJours(n: number): string {
   return `${n} jour${n > 1 ? "s" : ""}`;
 }
@@ -103,6 +113,9 @@ function LigneSae({
   const datee = sae.dates_officielles.length + sae.dates_saisies.length > 0;
   const aucune = sae.dates_officielles.length + sae.dates_saisies.length === 0;
   const ajout = debut ? joursOuvres(debut, fin || debut) : [];
+  const joursDates = new Set([...sae.dates_officielles, ...sae.dates_saisies]).size;
+  const parJour = seancesParJour(sae.seances, joursDates);
+  const chargee = parJour !== null && parJour > SEANCES_PAR_JOUR_CONFORTABLE;
 
   return (
     <li className="dates-sae-ligne">
@@ -151,6 +164,19 @@ function LigneSae({
               )}
             </span>
           ))}
+          {parJour !== null && (
+            <span
+              className={chargee ? "pill warn" : "muted"}
+              title={
+                chargee
+                  ? "Journées très pleines : ajoutez une seconde période (deux parties séparées) pour alléger."
+                  : undefined
+              }
+            >
+              {parJour.toFixed(1).replace(".", ",")} séance{parJour >= 2 ? "s" : ""} par jour
+              {chargee ? " · deux parties ?" : ""}
+            </span>
+          )}
         </div>
       </div>
       {!verrouille && !sae.placee_par_le_calcul && (
