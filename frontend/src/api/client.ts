@@ -1638,6 +1638,27 @@ export async function partagerBrouillon(runId: number): Promise<{ jeton: string 
   return request<{ jeton: string }>(`/brouillons/${runId}/partage`, { method: "POST" });
 }
 
+export interface DestinataireRelecture {
+  code: string;
+  nom: string;
+  a_un_mail: boolean;
+  seances: number;
+  envoye_le: string | null;
+}
+
+/** Enseignants d'un brouillon partagé (les adresses ne sortent jamais). */
+export function listDestinatairesRelecture(runId: number): Promise<{ configure: boolean; enseignants: DestinataireRelecture[] }> {
+  return request(`/brouillons/${runId}/relecture-enseignants`);
+}
+
+/** Envoie à chaque enseignant choisi son lien personnel de relecture. */
+export function envoyerRelectureAuxEnseignants(
+  runId: number,
+  codes: string[],
+): Promise<{ resultats: { code: string; ok: boolean; erreur?: string }[] }> {
+  return request(`/brouillons/${runId}/relecture-enseignants/envoyer`, { method: "POST", body: JSON.stringify({ codes }) });
+}
+
 export async function arreterPartageBrouillon(runId: number): Promise<void> {
   await request<unknown>(`/brouillons/${runId}/partage`, { method: "DELETE" });
 }

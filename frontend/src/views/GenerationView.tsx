@@ -22,6 +22,9 @@ import {
   lancerGeneration,
   lireGeneration,
   arreterPartageBrouillon,
+  envoyerRelectureAuxEnseignants,
+  listDestinatairesRelecture,
+  type DestinataireRelecture,
   listBrouillons,
   partagerBrouillon,
   listGenerations,
@@ -472,6 +475,11 @@ export function GenerationView({
   const [erreur, setErreur] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  // Envoi du lien de relecture à chaque enseignant (15/12/2026).
+  const [relecturePour, setRelecturePour] = useState<number | null>(null);
+  const [destinataires, setDestinataires] = useState<DestinataireRelecture[]>([]);
+  const [mailConfigure, setMailConfigure] = useState(true);
+  const [coches, setCoches] = useState<Set<string>>(new Set());
   const [groupe, setGroupe] = useState<string | null>(null);
   const [essais, setEssais] = useState<string>("");
   const [heures, setHeures] = useState<string>("");
@@ -692,6 +700,41 @@ export function GenerationView({
       await recharger();
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Le partage a échoué");
+    } finally {
+      setEnvoi(false);
+    }
+  };
+
+  const ouvrirEnvoiRelecture = async (b: RunResume) => {
+    setErreur(null);
+    try {
+      const r = await listDestinatairesRelecture(b.run_id);
+      setDestinataires(r.enseignants);
+      setMailConfigure(r.configure);
+      // Par défaut : ceux qui ont une adresse et n'ont encore rien reçu.
+      setCoches(new Set(r.enseignants.filter((d) => d.a_un_mail && !d.envoye_le).map((d) => d.code)));
+      setRelecturePour(b.run_id);
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "La liste des enseignants n’a pas pu être lue");
+    }
+  };
+
+  const envoyerRelecture = async () => {
+    if (relecturePour === null || coches.size === 0) return;
+    if (!window.confirm(`Envoyer un mail à ${coches.size} enseignant(s) avec son lien de relecture ?`)) return;
+    setEnvoi(true);
+    setErreur(null);
+    try {
+      const { resultats } = await envoyerRelectureAuxEnseignants(relecturePour, [...coches]);
+      const partis = resultats.filter((r) => r.ok).length;
+      const rates = resultats.filter((r) => !r.ok);
+      setMessage(
+        `${partis} mail(s) envoyé(s).` +
+          (rates.length ? ` Échec : ${rates.map((r) => `${r.code} (${r.erreur ?? "erreur"})`).join(", ")}.` : ""),
+      );
+      setRelecturePour(null);
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "L’envoi a échoué");
     } finally {
       setEnvoi(false);
     }
@@ -988,10 +1031,63 @@ export function GenerationView({
                     <button type="button" className="btn btn--sm btn--primary" onClick={() => void copierLien(lien)}>
                       Copier
                     </button>
+                    <button type="button" className="btn btn--sm btn--primary" disabled={envoi} onClick={() => void ouvrirEnvoiRelecture(b)}>
+                      Envoyer à chaque enseignant
+                    </button>
                     <button type="button" className="btn btn--sm" disabled={envoi} onClick={() => void arreterPartage(b)}>
                       Arrêter le partage
                     </button>
                   </span>
+                  {relecturePour === b.run_id && (
+                    <div className="generation-relecture-mails">
+                      <p>
+                        Chaque enseignant coché reçoit un mail avec son lien personnel (son planning d’abord, puis tout le reste). Rien
+                        ne part avant votre confirmation.
+                      </p>
+                      {!mailConfigure && <p className="generation-alerte">L’envoi de mails n’est pas configuré (clé Resend ou adresse publique manquante).</p>}
+                      <table className="ref">
+                        <thead>
+                          <tr>
+                            <th scope="col">Envoyer</th>
+                            <th scope="col">Enseignant</th>
+                            <th scope="col" className="num">Séances</th>
+                            <th scope="col">État</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {destinataires.map((d) => (
+                            <tr key={d.code}>
+                              <td>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Envoyer à ${d.code}`}
+                                  disabled={!d.a_un_mail}
+                                  checked={coches.has(d.code)}
+                                  onChange={(e) => {
+                                    const suite = new Set(coches);
+                                    if (e.target.checked) suite.add(d.code);
+                                    else suite.delete(d.code);
+                                    setCoches(suite);
+                                  }}
+                                />
+                              </td>
+                              <th scope="row">{d.code}</th>
+                              <td className="num">{d.seances}</td>
+                              <td>{!d.a_un_mail ? "Pas d’adresse" : d.envoye_le ? `Envoyé le ${formatDateHeure(d.envoye_le)}` : "Pas encore envoyé"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <span className="generation-partage-ligne">
+                        <button type="button" className="btn btn--sm btn--primary" disabled={envoi || coches.size === 0 || !mailConfigure} onClick={() => void envoyerRelecture()}>
+                          Envoyer à {coches.size} enseignant(s)
+                        </button>
+                        <button type="button" className="btn btn--sm" onClick={() => setRelecturePour(null)}>
+                          Annuler
+                        </button>
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}
