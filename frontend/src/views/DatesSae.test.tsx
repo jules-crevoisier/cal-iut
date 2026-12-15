@@ -4,7 +4,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DatesSae, joursOuvres, periodes } from "./DatesSae";
+import { DatesSae, joursOuvres, periodes, seancesParJour } from "./DatesSae";
 
 const WS201 = {
   code: "WS201",
@@ -52,6 +52,14 @@ describe("joursOuvres et periodes", () => {
       ["2027-03-05", "2027-03-08", "2027-03-09"],
       ["2027-03-15"],
     ]);
+  });
+});
+
+describe("séances par jour", () => {
+  it("calcule la charge d'une SAE selon ses jours", () => {
+    expect(seancesParJour(22, 5)).toBeCloseTo(4.4);
+    expect(seancesParJour(22, 8)).toBeCloseTo(2.75);
+    expect(seancesParJour(22, 0)).toBeNull();
   });
 });
 
