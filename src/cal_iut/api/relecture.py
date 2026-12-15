@@ -125,6 +125,79 @@ def run_du_jeton(jeton: str) -> int | None:
     return None
 
 
+# ── Mails de relecture, un par enseignant (15/12/2026) ────────────────
+
+def _chemin_envois() -> Path:
+    return Path(__file__).resolve().parents[3] / "data" / "state" / "relecture_envois.json"
+
+
+def envois(run_id: int) -> dict[str, str]:
+    """`{code: date ISO}` des mails de relecture déjà partis pour ce brouillon."""
+    try:
+        contenu = json.loads(_chemin_envois().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    pris = contenu.get(str(run_id)) if isinstance(contenu, dict) else None
+    return {str(c): str(d) for c, d in pris.items()} if isinstance(pris, dict) else {}
+
+
+def noter_envoi(run_id: int, code: str) -> None:
+    with _verrou:
+        try:
+            contenu = json.loads(_chemin_envois().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            contenu = {}
+        if not isinstance(contenu, dict):
+            contenu = {}
+        contenu.setdefault(str(run_id), {})[code] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        chemin = _chemin_envois()
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        provisoire = chemin.with_suffix(".tmp")
+        provisoire.write_text(json.dumps(contenu, ensure_ascii=False, indent=2), encoding="utf-8")
+        provisoire.replace(chemin)
+
+
+def lien_personnel(base: str, code: str, jeton: str) -> str:
+    """Même lien de relecture pour tous (le jeton du groupe), ouvert d'emblée
+    sur la vue de l'enseignant : son code n'est pas un secret, le jeton si."""
+    return f"{base.rstrip('/')}/#vue=prof&prof={code}&mode=prof&t=relecture&relecture={jeton}"
+
+
+def texte_du_mail(nom: str, libelle: str, lien: str, seances: int, expire_jours: int) -> tuple[str, str, str]:
+    """`(sujet, texte, html)` du mail de relecture d'un enseignant."""
+    import html as _html
+
+    e = _html.escape
+    sujet = f"Relecture de votre emploi du temps — {libelle}"
+    lignes = [
+        f"Bonjour {nom},",
+        "",
+        f"Le planning du prochain semestre ({libelle}) est en préparation. Merci de le relire :",
+        lien,
+        "",
+        f"Le lien ouvre votre planning ({seances} séance(s)) ; vous pouvez aussi voir celui des promos.",
+        "C'est une relecture, en lecture seule : rien n'est encore publié.",
+        "Si quelque chose ne va pas (conflit, indisponibilité, séance manquante), répondez simplement à ce mail",
+        "ou contactez Kyllian Bresson au 07 81 25 78 87.",
+        f"Ce lien reste valable environ {expire_jours} jours.",
+        "",
+        "Cordialement,",
+    ]
+    html_body = (
+        '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a;line-height:1.5;">'
+        f"<p>Bonjour {e(nom)},</p>"
+        f"<p>Le planning du prochain semestre ({e(libelle)}) est en préparation. Merci de le relire :</p>"
+        f'<p><a href="{e(lien)}">{e(lien)}</a></p>'
+        f"<p>Le lien ouvre votre planning ({seances} séance(s)) ; vous pouvez aussi voir celui des promos.<br>"
+        "C'est une relecture, en lecture seule : rien n'est encore publié.</p>"
+        "<p>Si quelque chose ne va pas (conflit, indisponibilité, séance manquante), répondez simplement à ce mail "
+        "ou contactez Kyllian Bresson au 07 81 25 78 87.</p>"
+        f"<p>Ce lien reste valable environ {expire_jours} jours.</p>"
+        "<p>Cordialement,</p></div>"
+    )
+    return sujet, "\n".join(lignes), html_body
+
+
 # ── Lectures publiques ─────────────────────────────────────────────────
 
 router = APIRouter(prefix="/relecture")

@@ -507,6 +507,88 @@ def partager_brouillon(run_id: int, request: Request) -> dict[str, object]:
     return relecture.partager(run_id, groupe, par)
 
 
+class MailsRelectureRequest(BaseModel):
+    codes: list[str]
+
+
+def _partage_du_run(run_id: int) -> dict[str, object]:
+    from cal_iut.api import relecture
+
+    partage = relecture.partages().get(run_id)
+    if partage is None:
+        raise HTTPException(409, "Partagez d'abord ce brouillon : le mail contient le lien de relecture.")
+    return partage
+
+
+@router.get("/{run_id}/relecture-enseignants")
+def destinataires_de_la_relecture(run_id: int) -> dict[str, object]:
+    """Les enseignants de ce brouillon, avec s'ils ont une adresse et si le
+    mail de relecture leur est déjà parti. Les adresses ne sortent jamais."""
+    from cal_iut.api import mailer, main as api, relecture
+    from cal_iut.ingestion.config_loader import load_teacher_contacts
+
+    _partage_du_run(run_id)
+    try:
+        a_part = etat(run_id)
+    except BrouillonIntrouvable as exc:
+        raise HTTPException(404, "Ce brouillon n'existe pas ou a déjà été publié.") from exc
+    contacts = load_teacher_contacts(a_part.config_dir)
+    noms = api._noms_enseignants(a_part)
+    deja = relecture.envois(run_id)
+    nb: dict[str, int] = {}
+    for p in a_part.timetable:
+        for code in p.teacher_codes or []:
+            nb[code] = nb.get(code, 0) + 1
+    return {
+        "configure": mailer.is_configured(),
+        "enseignants": [
+            {
+                "code": code,
+                "nom": noms.get(code, code),
+                "a_un_mail": bool(contacts.get(code)),
+                "seances": nb[code],
+                "envoye_le": deja.get(code),
+            }
+            for code in sorted(nb)
+        ],
+    }
+
+
+@router.post("/{run_id}/relecture-enseignants/envoyer")
+def envoyer_la_relecture(run_id: int, demande: MailsRelectureRequest) -> dict[str, object]:
+    """Envoie à chaque enseignant choisi son lien de relecture. Sélection
+    toujours explicite ; un échec n'interrompt pas les autres envois."""
+    from cal_iut.api import mailer, main as api, relecture
+    from cal_iut.ingestion.config_loader import load_teacher_contacts
+
+    partage = _partage_du_run(run_id)
+    try:
+        a_part = etat(run_id)
+    except BrouillonIntrouvable as exc:
+        raise HTTPException(404, "Ce brouillon n'existe pas ou a déjà été publié.") from exc
+    run = get_repo().get_brouillon(run_id)
+    libelle = libelle_du_run(run) if run is not None else f"brouillon n° {run_id}"
+    contacts = load_teacher_contacts(a_part.config_dir)
+    noms = api._noms_enseignants(a_part)
+    jours = relecture.duree_de_vie().days
+    resultats: list[dict[str, object]] = []
+    for code in dict.fromkeys(demande.codes):
+        email = contacts.get(code)
+        if not email:
+            resultats.append({"code": code, "ok": False, "erreur": "Aucune adresse connue pour ce trigramme."})
+            continue
+        try:
+            lien = relecture.lien_personnel(mailer.public_base_url(), code, str(partage["jeton"]))
+            seances = sum(1 for p in a_part.timetable if code in (p.teacher_codes or []))
+            sujet, texte, html_body = relecture.texte_du_mail(noms.get(code, code), libelle, lien, seances, jours)
+            mailer.send_email(email, sujet, texte, html=html_body)
+            relecture.noter_envoi(run_id, code)
+            resultats.append({"code": code, "ok": True})
+        except Exception as exc:  # noqa: BLE001 — un envoi raté ne coupe pas les suivants
+            resultats.append({"code": code, "ok": False, "erreur": str(exc)})
+    return {"resultats": resultats}
+
+
 @router.delete("/{run_id}/partage")
 def arreter_le_partage(run_id: int) -> dict[str, object]:
     from cal_iut.api import relecture
