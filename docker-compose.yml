@@ -51,6 +51,7 @@ services:
       # message explicite plutôt qu'un envoi silencieux ou un lien cassé.
       RESEND_API_KEY: ${RESEND_API_KEY}
       RESEND_FROM: ${RESEND_FROM}
+      RESEND_REPLY_TO: ${RESEND_REPLY_TO:-}
       CAL_IUT_PUBLIC_URL: ${CAL_IUT_PUBLIC_URL}
       # MCP distant (`POST /mcp`) — absent ou vide → 503, login site inchangé.
       CAL_IUT_MCP_TOKEN: ${CAL_IUT_MCP_TOKEN}
