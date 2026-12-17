@@ -42,7 +42,7 @@ def test_l_envoi_utilise_le_lien_personnel_et_garde_trace(admin, planning, monke
     jeton = admin.post(f"/brouillons/{brouillon}/partage").json()["jeton"]
     code = admin.get(f"/brouillons/{brouillon}/relecture-enseignants").json()["enseignants"][0]["code"]
     envoyes: list[tuple[str, str]] = []
-    monkeypatch.setattr(mailer, "send_email", lambda to, sujet, texte, html=None: envoyes.append((to, texte)) or "id")
+    monkeypatch.setattr(mailer, "send_email", lambda to, sujet, texte, html=None, reply_to=None: envoyes.append((to, texte)) or "id")
     monkeypatch.setattr("cal_iut.ingestion.config_loader.load_teacher_contacts", lambda *_a, **_k: {code: "prof@exemple.test"})
 
     reponse = admin.post(f"/brouillons/{brouillon}/relecture-enseignants/envoyer", json={"codes": [code, code, "INCONNU"]})
