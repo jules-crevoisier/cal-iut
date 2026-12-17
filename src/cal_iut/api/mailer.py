@@ -12,6 +12,8 @@ Configuration par variables d'environnement (jamais commitées, posées côté
 Dokploy) :
 - `RESEND_API_KEY` — obligatoire pour envoyer ;
 - `RESEND_FROM` — expéditeur, ex. `cal-iut@nexkeep.fr` (défaut ci-dessous) ;
+- `RESEND_REPLY_TO` — adresse où atterrissent les réponses (Reply-To) des mails
+  de relecture ; sans elle, « répondre » écrit à l'expéditeur, qui ne lit rien ;
 - `CAL_IUT_PUBLIC_URL` — URL PUBLIQUE DU FRONT, ex.
   `https://cal-iut-mmi.srko.fr` — DISTINCTE du domaine d'envoi
   (`nexkeep.fr` sert à ENVOYER les mails, `cal-iut-mmi.srko.fr` est ce que
@@ -42,6 +44,7 @@ import httpx
 
 _API_KEY_ENV = "RESEND_API_KEY"
 _FROM_ENV = "RESEND_FROM"
+_REPLY_TO_ENV = "RESEND_REPLY_TO"
 _PUBLIC_URL_ENV = "CAL_IUT_PUBLIC_URL"
 _DEFAULT_FROM = "cal-iut@nexkeep.fr"
 _RESEND_ENDPOINT = "https://api.resend.com/emails"
@@ -65,6 +68,11 @@ def is_configured() -> bool:
     return has_api_key() and has_public_url()
 
 
+def reply_to_relecture() -> str | None:
+    """Adresse des réponses aux mails de relecture (`RESEND_REPLY_TO`), ou `None`."""
+    return (os.environ.get(_REPLY_TO_ENV) or "").strip() or None
+
+
 def public_base_url() -> str:
     url = os.environ.get(_PUBLIC_URL_ENV)
     if not url:
@@ -83,7 +91,7 @@ def personal_link(code: str) -> str:
     return f"{public_base_url()}/#vue=prof&prof={code}&mode=prof&t={code}"
 
 
-def send_email(to: str, subject: str, text: str, html: str | None = None) -> str:
+def send_email(to: str, subject: str, text: str, html: str | None = None, *, reply_to: str | None = None) -> str:
     """Envoie un mail via l'API Resend — texte brut seul si `html` est
     absent, ou les deux (Resend, comme la plupart des clients mail, choisit
     HTML quand il sait l'afficher et retombe sur le texte brut sinon).
@@ -102,6 +110,8 @@ def send_email(to: str, subject: str, text: str, html: str | None = None) -> str
     payload: dict[str, object] = {"from": sender, "to": [to], "subject": subject, "text": text}
     if html:
         payload["html"] = html
+    if reply_to:
+        payload["reply_to"] = reply_to
     response = httpx.post(
         _RESEND_ENDPOINT,
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
