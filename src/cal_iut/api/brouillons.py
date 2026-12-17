@@ -581,7 +581,7 @@ def envoyer_la_relecture(run_id: int, demande: MailsRelectureRequest) -> dict[st
             lien = relecture.lien_personnel(mailer.public_base_url(), code, str(partage["jeton"]))
             seances = sum(1 for p in a_part.timetable if code in (p.teacher_codes or []))
             sujet, texte, html_body = relecture.texte_du_mail(noms.get(code, code), libelle, lien, seances, jours)
-            mailer.send_email(email, sujet, texte, html=html_body)
+            mailer.send_email(email, sujet, texte, html=html_body, reply_to=mailer.reply_to_relecture())
             relecture.noter_envoi(run_id, code)
             resultats.append({"code": code, "ok": True})
         except Exception as exc:  # noqa: BLE001 — un envoi raté ne coupe pas les suivants

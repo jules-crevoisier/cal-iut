@@ -176,9 +176,12 @@ def texte_du_mail(nom: str, libelle: str, lien: str, seances: int, expire_jours:
         lien,
         "",
         f"Le lien ouvre votre planning ({seances} séance(s)) ; vous pouvez aussi voir celui des promos.",
+        "ATTENTION : cette première relecture sert surtout à vérifier le bon ORDRE DES MODULES",
+        "(quel module vient avant quel autre, et à peu près quand). Les créneaux précis (jours, heures, salles)",
+        "ne sont PAS définitifs et seront encore ajustés. Ne prenez aucun engagement sur ces horaires.",
         "C'est une relecture, en lecture seule : rien n'est encore publié.",
-        "Si quelque chose ne va pas (conflit, indisponibilité, séance manquante), répondez simplement à ce mail",
-        "ou contactez Kyllian Bresson au 07 81 25 78 87.",
+        "Si l'ordre des modules ne vous convient pas, ou si vous voyez un oubli ou une indisponibilité à prendre en compte,",
+        "répondez à ce mail (votre réponse arrive à Kyllian Bresson) ou appelez-le au 07 81 25 78 87.",
         f"Ce lien reste valable environ {expire_jours} jours.",
         "",
         "Cordialement,",
@@ -190,8 +193,12 @@ def texte_du_mail(nom: str, libelle: str, lien: str, seances: int, expire_jours:
         f'<p><a href="{e(lien)}">{e(lien)}</a></p>'
         f"<p>Le lien ouvre votre planning ({seances} séance(s)) ; vous pouvez aussi voir celui des promos.<br>"
         "C'est une relecture, en lecture seule : rien n'est encore publié.</p>"
-        "<p>Si quelque chose ne va pas (conflit, indisponibilité, séance manquante), répondez simplement à ce mail "
-        "ou contactez Kyllian Bresson au 07 81 25 78 87.</p>"
+        '<p style="background:#fff4d6;border-left:4px solid #e0a100;padding:8px 12px;">'
+        "<strong>Cette première relecture sert surtout à vérifier le bon ordre des modules</strong> "
+        "(quel module vient avant quel autre, et à peu près quand). Les créneaux précis (jours, heures, salles) "
+        "<strong>ne sont pas définitifs</strong> et seront encore ajustés. Merci de ne prendre aucun engagement sur ces horaires.</p>"
+        "<p>Si l'ordre des modules ne vous convient pas, ou si vous voyez un oubli ou une indisponibilité à prendre en compte, "
+        "répondez à ce mail (votre réponse arrive à Kyllian Bresson) ou appelez-le au 07 81 25 78 87.</p>"
         f"<p>Ce lien reste valable environ {expire_jours} jours.</p>"
         "<p>Cordialement,</p></div>"
     )
