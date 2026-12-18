@@ -25,12 +25,17 @@ et des codes de modules.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import shutil
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
 import httpx
+
+LOG = logging.getLogger(__name__)
 
 URL_PAR_DEFAUT = "https://mmi23x02.mmi-troyes.fr"
 VAR_JETON = "CAL_IUT_MMI_PREVI_JETON"
@@ -321,7 +326,83 @@ def appliquer_copies(
             continue
         maquette = [m for m in maquette if m.get("semestre") not in semestres] + copie[0]
         progression = [m for m in progression if m.get("semestre") not in semestres] + copie[1]
-    return maquette, progression
+    return corriger_codes_enseignants(racine, maquette, progression)
+
+
+# ── Trigrammes pris par une autre personne ─────────────────────────────
+
+
+def _mots(nom: str) -> frozenset[str]:
+    texte = unicodedata.normalize("NFD", str(nom or ""))
+    texte = "".join(c for c in texte if not unicodedata.combining(c)).lower()
+    return frozenset(m for m in re.split(r"[^a-z]+", texte) if m)
+
+
+def _meme_personne(a: str, b: str) -> bool:
+    """Mêmes mots, ou tous les mots du plus court (deux au moins) dans
+    l'autre : « Alexia PETIT » ~ « Alexia Petit-Halajko »."""
+    ja, jb = _mots(a), _mots(b)
+    if not ja or not jb:
+        return False
+    petit, grand = (ja, jb) if len(ja) <= len(jb) else (jb, ja)
+    return ja == jb or (len(petit) >= 2 and petit <= grand)
+
+
+def corriger_codes_enseignants(
+    racine: Path,
+    maquette: list[dict[str, object]],
+    progression: list[dict[str, object]],
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """MMI Prévi peut donner à une personne le trigramme qu'une AUTRE porte
+    chez nous. Cas du 18/12/2026 : « Alexia PETIT » arrivait avec APE, qui est
+    Anne-Laure Perrone ici (Alexia est APH, « APE est déjà pris ») ; le lien de
+    relecture de l'une ouvrait le planning de l'autre.
+
+    Un enseignant de la maquette dont le nom ne ressemble pas à celui que
+    l'appli connaît pour son code, et ressemble à celui d'UN SEUL autre code,
+    reprend ce code-là. Dans le doute (nom absent, plusieurs candidats) on ne
+    touche à rien. Rend des copies : les listes reçues ne sont pas modifiées."""
+    try:
+        from cal_iut.ingestion.enseignants import enseignants_declares
+
+        declares = {
+            c: n for c, n in enseignants_declares(Path(racine) / "data" / "config").items() if n and n != c
+        }
+    except Exception:  # noqa: BLE001 — sans noms connus, on ne corrige rien
+        return maquette, progression
+    if not declares:
+        return maquette, progression
+
+    def code_juste(ens: dict[str, object]) -> str | None:
+        code = str(ens.get("code") or "").strip().upper()
+        nom = f"{ens.get('prenom') or ''} {ens.get('nom') or ''}".strip()
+        connu = declares.get(code)
+        if not code or not connu or not nom or nom.upper() == code or _meme_personne(nom, connu):
+            return None
+        candidats = [c for c, n in declares.items() if c != code and _meme_personne(nom, n)]
+        return candidats[0] if len(candidats) == 1 else None
+
+    def corrige(module: dict[str, object]) -> dict[str, object]:
+        sortie = dict(module)
+        for cle in ("lead", "profs"):
+            valeur = module.get(cle)
+            liste = [valeur] if isinstance(valeur, dict) else valeur if isinstance(valeur, list) else []
+            nouveaux = []
+            for ens in liste:
+                bon = code_juste(ens) if isinstance(ens, dict) else None
+                if bon:
+                    LOG.warning(
+                        "MMI Prévi : %s %s arrive avec le trigramme %s, pris par %s ; repris sous %s (module %s).",
+                        ens.get("prenom"), ens.get("nom"), ens.get("code"), declares.get(str(ens.get("code")).upper()),
+                        bon, module.get("code_matiere"),
+                    )
+                    ens = {**ens, "code": bon}
+                nouveaux.append(ens)
+            if valeur is not None:
+                sortie[cle] = nouveaux[0] if isinstance(valeur, dict) else nouveaux
+        return sortie
+
+    return [corrige(m) for m in maquette], [corrige(m) for m in progression]
 
 
 def sources_en_vigueur(racine: Path) -> tuple[list[dict[str, object]], list[dict[str, object]]] | None:
