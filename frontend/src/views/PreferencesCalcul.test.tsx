@@ -12,7 +12,8 @@ const BASE = {
   premiere_semaine_fi: 0,
   journee_a_une_seance: 60,
   journee_etiree: 40,
-  origine: { premiere_semaine_fi: 0, journee_a_une_seance: 60, journee_etiree: 40 },
+  jours_presence: 100,
+  origine: { premiere_semaine_fi: 0, journee_a_une_seance: 60, journee_etiree: 40, jours_presence: 100 },
   lundis: ["2027-02-01", "2027-02-08", "2027-02-15"],
   poids_maxi: 300,
   personnalise: false,
@@ -65,6 +66,7 @@ describe("Début des cours et journées des enseignants", () => {
       premiere_semaine_fi: 1,
       journee_a_une_seance: 0,
       journee_etiree: 40,
+      jours_presence: 100,
     });
   });
 
@@ -84,6 +86,7 @@ describe("Début des cours et journées des enseignants", () => {
       premiere_semaine_fi: 0,
       journee_a_une_seance: 60,
       journee_etiree: 80,
+      jours_presence: 100,
     });
   });
 

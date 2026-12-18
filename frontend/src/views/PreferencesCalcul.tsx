@@ -54,6 +54,7 @@ export function PreferencesCalcul({
       premiere_semaine_fi: r.premiere_semaine_fi,
       journee_a_une_seance: r.journee_a_une_seance,
       journee_etiree: r.journee_etiree,
+      jours_presence: r.jours_presence,
     });
   };
 
@@ -78,9 +79,11 @@ export function PreferencesCalcul({
   const change =
     saisie.premiere_semaine_fi !== donnees.premiere_semaine_fi ||
     saisie.journee_a_une_seance !== donnees.journee_a_une_seance ||
-    saisie.journee_etiree !== donnees.journee_etiree;
+    saisie.journee_etiree !== donnees.journee_etiree ||
+    saisie.jours_presence !== donnees.jours_presence;
   const poidsValide = (poids: number) => Number.isInteger(poids) && poids >= 0 && poids <= donnees.poids_maxi;
-  const valide = poidsValide(saisie.journee_a_une_seance) && poidsValide(saisie.journee_etiree);
+  const valide = poidsValide(saisie.journee_a_une_seance) && poidsValide(saisie.journee_etiree) &&
+    poidsValide(saisie.jours_presence);
   const lundi = donnees.lundis[donnees.premiere_semaine_fi];
 
   const agir = async (action: () => Promise<PreferencesCalculReponse>) => {
@@ -124,6 +127,11 @@ export function PreferencesCalcul({
         Il évite aussi les journées étirées : un enseignant qui a cours tôt le matin puis en fin
         d’après-midi, avec plusieurs créneaux vides entre les deux. Un seul créneau vide est accepté
         (la pause de midi), chaque créneau vide de plus dans la journée compte pour ce poids.
+      </p>
+      <p className="muted">
+        Pour les enseignants dont la journée est compacte (réglage « compacter la journée »), le calcul
+        cherche aussi à regrouper leurs séances de la semaine sur le moins de jours possible : chaque
+        jour de présence compte pour ce poids.
       </p>
       {donnees.verrouille && <p className="muted">{donnees.verrouille}</p>}
       {erreur && (
@@ -190,6 +198,24 @@ export function PreferencesCalcul({
                 {saisie.journee_etiree === 0 ? "coupée" : `de 0 à ${donnees.poids_maxi}`}
                 {saisie.journee_etiree !== donnees.origine.journee_etiree &&
                   ` (origine : ${donnees.origine.journee_etiree})`}
+              </span>
+            </span>
+          </label>
+          <label>
+            Regrouper les séances sur peu de jours (poids par jour de présence)
+            <span className="plafonds-champ">
+              <input
+                type="number"
+                min={0}
+                max={donnees.poids_maxi}
+                value={Number.isFinite(saisie.jours_presence) ? saisie.jours_presence : ""}
+                aria-label="Poids des jours de présence"
+                onChange={(e) => setSaisie({ ...saisie, jours_presence: e.target.valueAsNumber })}
+              />
+              <span className="muted">
+                {saisie.jours_presence === 0 ? "coupée" : `de 0 à ${donnees.poids_maxi}`}
+                {saisie.jours_presence !== donnees.origine.jours_presence &&
+                  ` (origine : ${donnees.origine.jours_presence})`}
               </span>
             </span>
           </label>

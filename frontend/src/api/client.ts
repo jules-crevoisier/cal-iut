@@ -3151,6 +3151,8 @@ export interface PreferencesCalcul {
   journee_a_une_seance: number;
   /** Poids de la préférence « pas de journée d'enseignant étirée » (0 = coupée). */
   journee_etiree: number;
+  /** Poids d'un jour de présence d'un enseignant « journée compacte » (0 = coupée). */
+  jours_presence: number;
 }
 
 export interface PreferencesCalculReponse extends PreferencesCalcul {
