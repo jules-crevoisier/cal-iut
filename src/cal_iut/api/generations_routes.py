@@ -1369,6 +1369,7 @@ class PreferencesRequest(BaseModel):
     # Absent : le poids en place est gardé (un écran pas encore rechargé
     # n'envoie pas ce champ, il ne doit pas remettre la valeur d'origine).
     journee_etiree: int | None = None
+    jours_presence: int | None = None
 
 
 def _preferences(groupe: str) -> dict:
@@ -1393,10 +1394,12 @@ def _preferences(groupe: str) -> dict:
         "premiere_semaine_fi": premiere_semaine.premiere_semaine_fi_du_groupe(groupe, config),
         "journee_a_une_seance": journee_enseignant.poids_du_groupe(groupe, config),
         "journee_etiree": journee_enseignant.poids_etiree_du_groupe(groupe, config),
+        "jours_presence": journee_enseignant.poids_jours_presence_du_groupe(groupe, config),
         "origine": {
             "premiere_semaine_fi": premiere_semaine.ORIGINE[groupe],
             "journee_a_une_seance": journee_enseignant.ORIGINE,
             "journee_etiree": journee_enseignant.ORIGINE_ETIREE,
+            "jours_presence": journee_enseignant.ORIGINE_JOURS_PRESENCE,
         },
         # Lundi de chaque semaine proposable : à l'écran on choisit une date,
         # pas un numéro de semaine du calcul.
@@ -1404,7 +1407,8 @@ def _preferences(groupe: str) -> dict:
         "poids_maxi": journee_enseignant.MAXI,
         "personnalise": groupe in reglages.premiere_semaine_fi(config)
         or groupe in reglages.poids_journee_a_une_seance(config)
-        or groupe in reglages.poids_journee_etiree(config),
+        or groupe in reglages.poids_journee_etiree(config)
+        or groupe in reglages.poids_jours_presence(config),
     }
 
 
@@ -1429,6 +1433,7 @@ def regler_les_preferences(groupe: str, body: PreferencesRequest, request: Reque
         semaine = premiere_semaine.valider(body.premiere_semaine_fi)
         poids = journee_enseignant.valider(body.journee_a_une_seance)
         etiree = None if body.journee_etiree is None else journee_enseignant.valider(body.journee_etiree)
+        presence = None if body.jours_presence is None else journee_enseignant.valider(body.jours_presence)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if semaine >= len(_preferences(groupe)["lundis"]):
@@ -1444,6 +1449,10 @@ def regler_les_preferences(groupe: str, body: PreferencesRequest, request: Reque
         reglages.definir_poids_journee_etiree(
             config, groupe, None if etiree == journee_enseignant.ORIGINE_ETIREE else etiree, par
         )
+    if presence is not None:
+        reglages.definir_poids_jours_presence(
+            config, groupe, None if presence == journee_enseignant.ORIGINE_JOURS_PRESENCE else presence, par
+        )
     return _preferences(groupe)
 
 
@@ -1456,6 +1465,7 @@ def revenir_aux_preferences_d_origine(groupe: str, request: Request) -> dict:
     reglages.definir_premiere_semaine_fi(config, groupe, None, _auteur(request))
     reglages.definir_poids_journee_a_une_seance(config, groupe, None, _auteur(request))
     reglages.definir_poids_journee_etiree(config, groupe, None, _auteur(request))
+    reglages.definir_poids_jours_presence(config, groupe, None, _auteur(request))
     return _preferences(groupe)
 
 

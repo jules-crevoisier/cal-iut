@@ -24,6 +24,7 @@ _CONFIG = Path(__file__).resolve().parents[3] / "data" / "config"
 
 ORIGINE = 60
 ORIGINE_ETIREE = 40
+ORIGINE_JOURS_PRESENCE = 100
 MAXI = 300
 
 
@@ -76,3 +77,27 @@ def poids_etiree_du_semestre(semestre: str | None, config_dir: Path | None = Non
     from cal_iut.calendar.academic import groupe_du_semestre
 
     return poids_etiree_du_groupe(groupe_du_semestre(semestre), config_dir)
+
+
+def poids_jours_presence_du_groupe(groupe: str | None, config_dir: Path | None = None) -> int:
+    """Le poids d'un jour de présence d'un enseignant « journée compacte »,
+    pour ce groupe (« odd », « even »). Voir
+    `objectives.add_jours_presence_penalties`."""
+    if not groupe:
+        return ORIGINE_JOURS_PRESENCE
+    try:
+        from cal_iut.ingestion import reglages
+
+        saisi = reglages.poids_jours_presence(config_dir or _CONFIG).get(str(groupe).lower())
+        return ORIGINE_JOURS_PRESENCE if saisi is None else valider(saisi)
+    except Exception:  # noqa: BLE001 — un réglage illisible ne doit pas empêcher de calculer
+        return ORIGINE_JOURS_PRESENCE
+
+
+def poids_jours_presence_du_semestre(semestre: str | None, config_dir: Path | None = None) -> int:
+    """Idem, à partir d'un semestre (« S2 »)."""
+    if not semestre:
+        return ORIGINE_JOURS_PRESENCE
+    from cal_iut.calendar.academic import groupe_du_semestre
+
+    return poids_jours_presence_du_groupe(groupe_du_semestre(semestre), config_dir)

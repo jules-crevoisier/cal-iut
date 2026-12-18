@@ -103,6 +103,7 @@ from cal_iut.solver.objectives import (
     add_intra_day_gap_penalties,
     add_journee_a_une_seance_penalties,
     add_journee_etiree_penalties,
+    add_jours_presence_penalties,
     add_midday_fill_penalties,
     add_sae_supervisor_soft_penalties,
     add_teacher_monthly_clustering_penalties,
@@ -2770,6 +2771,13 @@ def solve_week_detail(
         objective_terms += add_intra_day_gap_penalties(
             model, session_starts, enseignant_sessions, num_weeks, POIDS_JOURNEE_COMPACTE
         )
+        from cal_iut.solver.journee_enseignant import poids_jours_presence_du_semestre
+
+        objective_terms += add_jours_presence_penalties(
+            model, week_sessions, session_starts, num_weeks,
+            poids_jours_presence_du_semestre(next((s.semestre for s in week_sessions), None)),
+            compacts,
+        )
 
     # Pas de journée où un enseignant ne vient que pour un créneau d'1 h 30 :
     # préférence pour tous, au poids du groupe de semestres.
@@ -3227,6 +3235,13 @@ def _solve_week_detail_time_indexed(
             objective_terms += add_intra_day_gap_penalties(
                 model, session_starts, enseignant_sessions, num_weeks, POIDS_JOURNEE_COMPACTE,
                 slot_bools=slot_bools, durations=durations,
+            )
+            from cal_iut.solver.journee_enseignant import poids_jours_presence_du_semestre
+
+            objective_terms += add_jours_presence_penalties(
+                model, week_sessions, session_starts, num_weeks,
+                poids_jours_presence_du_semestre(next((s.semestre for s in week_sessions), None)),
+                compacts, slot_bools=slot_bools,
             )
 
         from cal_iut.solver.journee_enseignant import poids_du_semestre, poids_etiree_du_semestre

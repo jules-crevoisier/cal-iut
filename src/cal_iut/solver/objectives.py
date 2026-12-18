@@ -272,6 +272,82 @@ def add_intra_day_gap_penalties(
     return weighted_penalties
 
 
+def add_jours_presence_penalties(
+    model: cp_model.CpModel,
+    sessions: list[SessionToPlace],
+    session_starts: dict[str, cp_model.IntVar],
+    weeks: int,
+    weight: int,
+    enseignants: set[str],
+    *,
+    slot_bools: dict[tuple[str, int], cp_model.IntVar | int] | None = None,
+) -> list[cp_model.LinearExprT]:
+    """
+    Pénalise chaque jour où un des `enseignants` vient, pour regrouper ses
+    séances de la semaine sur le moins de jours possible.
+
+    Retour de Marine Riguet (18/12/2026) : cinq séances par semaine réparties
+    sur trois jours alors qu'elles tiendraient sur une. La règle « journée
+    compacte » ne comptait que les trous dans une journée, pas les jours de
+    présence. Le coût est de `weight` par jour de présence ; le minimum
+    incompressible est une constante qui ne change pas le choix du solveur.
+    """
+    if weight <= 0 or not enseignants:
+        return []
+    par_enseignant: dict[str, list[SessionToPlace]] = {}
+    for s in sessions:
+        if s.id not in session_starts:
+            continue
+        for code in s.teacher_codes:
+            if code in enseignants:
+                par_enseignant.setdefault(code, []).append(s)
+    jours = weeks * DAYS_PER_WEEK
+    penalites: list[cp_model.LinearExprT] = []
+
+    if slot_bools is not None:
+        for code in sorted(par_enseignant):
+            liste = par_enseignant[code]
+            for j in range(jours):
+                base = j * SLOTS_PER_DAY
+                present = model.new_bool_var(f"presence_{code}_{j}")
+                utile = False
+                for s in liste:
+                    for t0 in range(base, base + SLOTS_PER_DAY):
+                        ind = slot_bools.get((s.id, t0))
+                        if ind is None:
+                            continue
+                        if isinstance(ind, int):
+                            if ind:
+                                model.add(present == 1)
+                                utile = True
+                        else:
+                            model.add(present >= ind)
+                            utile = True
+                if utile:
+                    penalites.append(present * weight)
+        return penalites
+
+    ce_jour: dict[str, list[cp_model.IntVar]] = {}
+    for liste in par_enseignant.values():
+        for s in liste:
+            if s.id in ce_jour:
+                continue
+            drapeaux = [model.new_bool_var(f"presjour_{s.id}_{j}") for j in range(jours)]
+            model.add_exactly_one(drapeaux)
+            debut = session_starts[s.id]
+            for j, drapeau in enumerate(drapeaux):
+                model.add(debut >= j * SLOTS_PER_DAY).only_enforce_if(drapeau)
+                model.add(debut < (j + 1) * SLOTS_PER_DAY).only_enforce_if(drapeau)
+            ce_jour[s.id] = drapeaux
+    for code in sorted(par_enseignant):
+        for j in range(jours):
+            present = model.new_bool_var(f"presence_{code}_{j}")
+            for s in par_enseignant[code]:
+                model.add(present >= ce_jour[s.id][j])
+            penalites.append(present * weight)
+    return penalites
+
+
 def add_avoid_zone_penalties(
     model: cp_model.CpModel,
     sessions: list[SessionToPlace],
