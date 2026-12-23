@@ -301,3 +301,26 @@ def test_forcer_un_echange_sur_indisponibilite_enseignant_reussit(monter) -> Non
     client = _avec_indisponibilite(monter, jour=1, creneau=3)
     reponse = client.post("/placements/echanger", json={"session_a": "a", "session_b": "b", "force": True})
     assert reponse.status_code == 200, reponse.text
+
+
+def test_un_echange_previent_les_enseignants_des_deux_seances(monter, monkeypatch):
+    """Tâche #32 : un échange change l'horaire de DEUX séances."""
+    from cal_iut.api import avis_enseignants as avis
+
+    envoyes = []
+    monkeypatch.setattr(avis, "ENVOI_EN_ARRIERE_PLAN", False)
+    monkeypatch.setenv("RESEND_API_KEY", "cle-test")
+    monkeypatch.delenv(avis.VARIABLE_ACTIVATION, raising=False)
+    monkeypatch.setattr(avis.mailer, "send_email",
+                        lambda to, sujet, texte, html=None: envoyes.append((to, texte)) or "id")
+    monkeypatch.setattr("cal_iut.ingestion.config_loader.load_teacher_contacts",
+                        lambda config_dir: {"AAA": "a@test.fr", "BBB": "b@test.fr"})
+    a = _seance("A", prof="AAA")
+    b = _seance("B", prof="BBB", code="WR102")
+    client = monter([(a, _place(a, 0, 1)), (b, _place(b, 1, 3))])
+    r = client.post("/placements/echanger", json={"session_a": "A", "session_b": "B"})
+    assert r.status_code == 200, r.text
+    corps = dict(envoyes)
+    assert set(corps) == {"a@test.fr", "b@test.fr"}
+    assert "Nouvel horaire : mardi" in corps["a@test.fr"]
+    assert "Nouvel horaire : lundi" in corps["b@test.fr"]
