@@ -4277,6 +4277,11 @@ def echanger_placements(body: EchangeRequest) -> EchangeResponse:
             )
 
     _notifier("echange", f"{a.course_code} ({_ou(a)}) ⇄ {b.course_code} ({_ou(b)})")
+    for placement, seance, ancienne in ((a, seance_a, pos_a), (b, seance_b, pos_b)):
+        _prevenir_enseignants(state, seance, {
+            "week": ancienne[0], "day": ancienne[1], "slot": ancienne[2],
+            "horaire": (dict(seance.metadata["horaire"]) if seance and seance.metadata.get("horaire") else None),
+        }, placement)
     _apres_ecriture_planning(body.session_a, "update")
     _apres_ecriture_planning(body.session_b, "update")
     return EchangeResponse(placements=[_to_placement(a, state.sessions_by_id), _to_placement(b, state.sessions_by_id)])
@@ -7637,7 +7642,7 @@ _horaire_avant_avis: ContextVar = ContextVar("horaire_avant_avis", default=None)
 
 def _prevenir_enseignants(state: object, session: object | None, avant: dict, placement: object) -> None:
     """E-mail aux enseignants si la date/l'heure a changé (tâche #32) —
-    désactivé par défaut, jamais bloquant (cf. `api/avis_enseignants.py`)."""
+    actif dès que Resend est configuré, jamais bloquant (cf. `api/avis_enseignants.py`)."""
     try:
         from cal_iut.api import avis_enseignants
 

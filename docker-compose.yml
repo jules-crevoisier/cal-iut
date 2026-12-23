@@ -62,8 +62,9 @@ services:
       CAL_IUT_CELCAT_AUTO_SEMAINES: ${CAL_IUT_CELCAT_AUTO_SEMAINES:-on}
       CAL_IUT_CELCAT_REATTRIBUTION_SALLE: ${CAL_IUT_CELCAT_REATTRIBUTION_SALLE:-on}
       # Avis par e-mail aux enseignants quand une séance change de date/heure
-      # (api/avis_enseignants.py). `off` par défaut : rien ne part.
-      CAL_IUT_MAIL_ENSEIGNANTS: ${CAL_IUT_MAIL_ENSEIGNANTS:-off}
+      # (api/avis_enseignants.py). Part par Resend (clé ci-dessus) sans rien poser ;
+      # `off` pour l'éteindre.
+      CAL_IUT_MAIL_ENSEIGNANTS: ${CAL_IUT_MAIL_ENSEIGNANTS:-}
       CAL_IUT_SMTP_HOST: ${CAL_IUT_SMTP_HOST:-}
       CAL_IUT_SMTP_PORT: ${CAL_IUT_SMTP_PORT:-587}
       CAL_IUT_SMTP_USER: ${CAL_IUT_SMTP_USER:-}
